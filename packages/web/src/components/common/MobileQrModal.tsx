@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   AlertTriangle,
@@ -69,11 +69,15 @@ export function buildMobileTargetUrl(params: {
   return hash ? `${cleaned}/#${hash}` : `${cleaned}/`;
 }
 
+const defaultFetchAccessInfo = (): Promise<MobileAccessInfo> => apiClient.getMobileAccessInfo();
+const defaultIssueToken = (): Promise<MobileLoginTokenResponse> =>
+  apiClient.issueMobileLoginToken();
+
 export function MobileQrModal({
   selectedSessionId,
   onClose,
-  fetchAccessInfo = () => apiClient.getMobileAccessInfo(),
-  issueToken = () => apiClient.issueMobileLoginToken(),
+  fetchAccessInfo = defaultFetchAccessInfo,
+  issueToken = defaultIssueToken,
 }: MobileQrModalProps) {
   const { t } = usePreferences();
   const [info, setInfo] = useState<MobileAccessInfo | null>(null);
@@ -90,11 +94,16 @@ export function MobileQrModal({
   const [error, setError] = useState<string | null>(null);
   const [copiedTarget, setCopiedTarget] = useState<'url' | 'cmd' | null>(null);
 
+  const fetchAccessInfoRef = useRef(fetchAccessInfo);
+  const issueTokenRef = useRef(issueToken);
+  fetchAccessInfoRef.current = fetchAccessInfo;
+  issueTokenRef.current = issueToken;
+
   const mintToken = useCallback(async () => {
     setRefreshing(true);
     setError(null);
     try {
-      const issued = await issueToken();
+      const issued = await issueTokenRef.current();
       setTokenInfo(issued);
       setSecondsLeft(Math.max(0, Math.ceil((issued.expiresAt - Date.now()) / 1000)));
     } catch (err) {
@@ -102,12 +111,12 @@ export function MobileQrModal({
     } finally {
       setRefreshing(false);
     }
-  }, [issueToken]);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    void Promise.all([fetchAccessInfo(), issueToken()])
+    void Promise.all([fetchAccessInfoRef.current(), issueTokenRef.current()])
       .then(([accessInfo, issued]) => {
         if (cancelled) {
           return;
@@ -128,7 +137,7 @@ export function MobileQrModal({
     return () => {
       cancelled = true;
     };
-  }, [fetchAccessInfo, issueToken]);
+  }, []);
 
   useEffect(() => {
     if (mode !== 'quick' || !tokenInfo) {

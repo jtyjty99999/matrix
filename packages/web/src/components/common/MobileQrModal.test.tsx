@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MobileAccessInfo, MobileLoginTokenResponse } from '../../api/client.js';
+import { apiClient, type MobileAccessInfo, type MobileLoginTokenResponse } from '../../api/client.js';
 import { PreferencesProvider } from '../../preferences/context.js';
 import { buildMobileTargetUrl, MobileQrModal } from './MobileQrModal.js';
 
@@ -102,5 +102,39 @@ describe('MobileQrModal', () => {
     expect(window.localStorage.getItem('matrix.mobileCustomUrl')).toBe(
       'https://matrix.example.com',
     );
+  });
+
+  it('calls default apiClient fetchAccessInfo and issueToken exactly once on mount without looping', async () => {
+    const infoSpy = vi
+      .spyOn(apiClient, 'getMobileAccessInfo')
+      .mockResolvedValue(SAMPLE_LOOPBACK_INFO);
+    const tokenSpy = vi.spyOn(apiClient, 'issueMobileLoginToken').mockResolvedValue({
+      token: 'tok_once_only_0123456789abcdef',
+      expiresAt: Date.now() + 120_000,
+      ttlSeconds: 120,
+    });
+
+    try {
+      render(
+        <PreferencesProvider>
+          <MobileQrModal selectedSessionId="sess_demo" onClose={() => {}} />
+        </PreferencesProvider>,
+      );
+
+      await screen.findByTestId('mobile-qr-image');
+      // Toggle UI state to trigger multiple re-renders of MobileQrModal with default props
+      fireEvent.click(screen.getByTestId('mobile-mode-url'));
+      fireEvent.click(screen.getByTestId('mobile-mode-quick'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('mobile-qr-url').textContent).toContain('tok_once_only_');
+      });
+
+      expect(infoSpy).toHaveBeenCalledTimes(1);
+      expect(tokenSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      infoSpy.mockRestore();
+      tokenSpy.mockRestore();
+    }
   });
 });

@@ -101,5 +101,52 @@ describe('AuthService & crypto helpers', () => {
     expect(loopbackProxy.isCurrentOriginReachable).toBe(true);
     expect(loopbackProxy.recommendedUrl).toBe('https://matrix.example.com');
     expect(loopbackProxy.candidates[0]?.kind).toBe('public');
+
+    // Physical Wi-Fi (en0 192.168.x) must beat VPN utun (10.x) and ignore 198.18.x fake-ip
+    const withVpn = buildMobileAccessInfo({
+      listenHost: '0.0.0.0',
+      listenPort: 7777,
+      requestProtocol: 'http',
+      requestHost: '127.0.0.1:7777',
+      interfaces: {
+        utun4: [
+          {
+            address: '10.61.56.4',
+            netmask: '255.255.248.0',
+            family: 'IPv4',
+            mac: '00:00:00:00:00:00',
+            internal: false,
+            cidr: '10.61.56.4/21',
+          },
+        ],
+        utun9: [
+          {
+            address: '198.18.0.1',
+            netmask: '255.255.0.0',
+            family: 'IPv4',
+            mac: '00:00:00:00:00:00',
+            internal: false,
+            cidr: '198.18.0.1/16',
+          },
+        ],
+        en0: [
+          {
+            address: '192.168.3.21',
+            netmask: '255.255.255.0',
+            family: 'IPv4',
+            mac: 'aa:bb:cc:dd:ee:ff',
+            internal: false,
+            cidr: '192.168.3.21/24',
+          },
+        ],
+      },
+    });
+    expect(withVpn.recommendedUrl).toBe('http://192.168.3.21:7777');
+    expect(withVpn.candidates.map((c) => c.url)).toEqual([
+      'http://192.168.3.21:7777',
+      'http://10.61.56.4:7777',
+    ]);
+    expect(withVpn.candidates[0]?.label).toBe('Wi-Fi / LAN (en0)');
+    expect(withVpn.candidates[1]?.label).toBe('VPN / Tunnel (utun4)');
   });
 });

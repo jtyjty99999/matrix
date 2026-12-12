@@ -45,6 +45,34 @@ export function extractHostname(hostHeader: string): string {
   return colonIdx > 0 ? trimmed.slice(0, colonIdx) : trimmed;
 }
 
+const VPN_TUNNEL_IFACE_RE = /^(utun|tun|tap|ppp|ipsec|wg|tailscale|zt)\d*/i;
+const VIRTUAL_IFACE_RE = /^(docker|br-|bridge|veth|vmnet|vboxnet|virbr|feth|cni|flannel|calico)/i;
+const IGNORED_IFACE_RE = /^(awdl|llw|anpi|lo)\d*/i;
+const PHYSICAL_LAN_IFACE_RE = /^(en\d+|eth\d+|wlan\d+|wlp\w+|eno\d+|enp\w+|ens\d+|wi-fi|ethernet)/i;
+
+function isFakeIpRange(address: string): boolean {
+  const parts = address.split('.').map((p) => Number.parseInt(p, 10));
+  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) {
+    return false;
+  }
+  const [a, b] = parts as [number, number, number, number];
+  // 198.18.0.0/15 (RFC 2544 benchmarking / commonly used by Clash & Surge TUN fake-ip)
+  return a === 198 && (b === 18 || b === 19);
+}
+
+function getLanSubnetPriority(address: string): number {
+  if (address.startsWith('192.168.')) {
+    return 0;
+  }
+  if (address.startsWith('172.')) {
+    return 1;
+  }
+  if (address.startsWith('10.')) {
+    return 2;
+  }
+  return 3;
+}
+
 export function classifyIpv4(address: string): 'lan' | 'tailscale' | 'other' {
   const parts = address.split('.').map((p) => Number.parseInt(p, 10));
   if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) {
@@ -64,6 +92,31 @@ export function classifyIpv4(address: string): 'lan' | 'tailscale' | 'other' {
     return 'lan';
   }
   return 'other';
+}
+
+function classifyInterfaceCandidate(
+  ifaceName: string,
+  address: string,
+): { readonly kind: MobileAccessCandidate['kind']; readonly label: string; readonly rank: number } {
+  const ipKind = classifyIpv4(address);
+  if (ipKind === 'tailscale') {
+    return { kind: 'tailscale', label: `Tailscale (${ifaceName})`, rank: 20 };
+  }
+  if (VPN_TUNNEL_IFACE_RE.test(ifaceName)) {
+    return { kind: 'other', label: `VPN / Tunnel (${ifaceName})`, rank: 30 };
+  }
+  if (VIRTUAL_IFACE_RE.test(ifaceName)) {
+    return { kind: 'other', label: `Virtual (${ifaceName})`, rank: 40 };
+  }
+  if (ipKind === 'lan') {
+    const physicalBonus = PHYSICAL_LAN_IFACE_RE.test(ifaceName) ? 0 : 5;
+    return {
+      kind: 'lan',
+      label: `Wi-Fi / LAN (${ifaceName})`,
+      rank: 10 + physicalBonus + getLanSubnetPriority(address),
+    };
+  }
+  return { kind: 'other', label: `Network (${ifaceName})`, rank: 35 };
 }
 
 export function buildMobileAccessInfo(params: BuildMobileAccessInfoParams): MobileAccessInfo {
@@ -91,17 +144,17 @@ export function buildMobileAccessInfo(params: BuildMobileAccessInfoParams): Mobi
   }
 
   const ifaceMap = params.interfaces ?? os.networkInterfaces();
-  const discovered: MobileAccessCandidate[] = [];
+  const discovered: Array<{ readonly candidate: MobileAccessCandidate; readonly rank: number }> = [];
 
   for (const [ifaceName, entries] of Object.entries(ifaceMap)) {
-    if (!entries) {
+    if (!entries || IGNORED_IFACE_RE.test(ifaceName)) {
       continue;
     }
     for (const entry of entries) {
       if (entry.family !== 'IPv4' || entry.internal) {
         continue;
       }
-      if (entry.address.startsWith('169.254.')) {
+      if (entry.address.startsWith('169.254.') || isFakeIpRange(entry.address)) {
         continue;
       }
       const url = `http://${entry.address}:${params.listenPort}`;
@@ -109,31 +162,27 @@ export function buildMobileAccessInfo(params: BuildMobileAccessInfoParams): Mobi
         continue;
       }
       seenUrls.add(url);
-      const kind = classifyIpv4(entry.address);
+      const { kind, label, rank } = classifyInterfaceCandidate(ifaceName, entry.address);
       const reachable =
         !isLoopbackOnly &&
         (params.listenHost === '0.0.0.0' ||
           params.listenHost === '::' ||
           params.listenHost === entry.address);
-      const prefix = kind === 'tailscale' ? 'Tailscale' : kind === 'lan' ? 'Wi-Fi / LAN' : 'Network';
       discovered.push({
-        url,
-        label: `${prefix} (${ifaceName})`,
-        kind,
-        reachable,
+        rank,
+        candidate: {
+          url,
+          label,
+          kind,
+          reachable,
+        },
       });
     }
   }
 
-  const order: Record<MobileAccessCandidate['kind'], number> = {
-    public: 0,
-    lan: 1,
-    tailscale: 2,
-    other: 3,
-  };
-  discovered.sort((a, b) => order[a.kind] - order[b.kind] || a.url.localeCompare(b.url));
+  discovered.sort((a, b) => a.rank - b.rank || a.candidate.url.localeCompare(b.candidate.url));
 
-  const allCandidates = [...candidates, ...discovered];
+  const allCandidates = [...candidates, ...discovered.map((d) => d.candidate)];
   const recommended =
     allCandidates.find((c) => c.reachable) ?? allCandidates[0] ?? null;
 

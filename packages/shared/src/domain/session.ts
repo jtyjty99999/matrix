@@ -37,6 +37,16 @@ export const SessionMetaSchema = z.object({
   currentCommand: z.string().optional(),
   lastSnippet: z.string().optional(),
   allowedPorts: z.array(z.number().int().min(1024).max(65535)).optional(),
+  windowId: z.string().optional(),
+  windowIndex: z.number().int().nonnegative().optional(),
+  windowName: z.string().optional(),
+  paneTitle: z.string().optional(),
+  recordId: z.string().optional(),
+  groupName: z.string().optional(),
+  lastRunningCommand: z.string().optional(),
+  lastOutputSnapshot: z.string().optional(),
+  agentProfile: z.string().optional(),
+  agentArgs: z.array(z.string()).optional(),
 });
 export type SessionMeta = z.infer<typeof SessionMetaSchema>;
 
@@ -81,8 +91,12 @@ export const CreateSessionInputSchema = z.object({
     .regex(/^[A-Za-z0-9._-]+$/, 'Session name may only contain letters, digits, ., _, -'),
   cwd: z.string().trim().min(1),
   agentKind: AgentKindSchema,
-  command: z.string().trim().max(512).optional(),
+  command: z.string().trim().max(1024).optional(),
   displayName: z.string().trim().max(120).optional(),
+  groupName: z.string().trim().max(80).optional(),
+  windowName: z.string().trim().max(64).optional(),
+  recordId: z.string().trim().min(1).max(120).optional(),
+  attachExistingSession: z.boolean().optional(),
   worktree: z
     .object({
       branch: z

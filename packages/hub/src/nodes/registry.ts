@@ -17,6 +17,7 @@ import {
 } from '@agent-hub/shared';
 import type { HubDatabase, NodeRecord } from '../db/database.js';
 import type { HubEventBus } from '../events/event-bus.js';
+import type { TerminalLedgerService } from '../records/ledger.js';
 import { sha256Hex, timingSafeEqualStr } from '../security/auth.js';
 
 export interface StreamConsumer {
@@ -321,13 +322,15 @@ class WsNodeConnection implements NodeConnection {
 export class NodeRegistry {
   private readonly db: HubDatabase;
   private readonly eventBus: HubEventBus;
+  private readonly ledger: TerminalLedgerService | null;
   private readonly connections = new Map<string, NodeConnection>();
   private readonly portsByNode = new Map<string, DiscoveredPort[]>();
   private nextStreamId = 1;
 
-  public constructor(db: HubDatabase, eventBus: HubEventBus) {
+  public constructor(db: HubDatabase, eventBus: HubEventBus, ledger?: TerminalLedgerService) {
     this.db = db;
     this.eventBus = eventBus;
+    this.ledger = ledger ?? null;
   }
 
   public allocateStreamId(): number {
@@ -427,6 +430,7 @@ export class NodeRegistry {
           const ts = Date.now();
           this.db.setNodeStatus(id, 'offline', ts);
           this.db.markNodeSessionsOffline(id, ts);
+          this.ledger?.markNodeDisconnected(id, ts);
           this.eventBus.publish({
             topic: 'node.status',
             nodeId: id,
@@ -482,12 +486,15 @@ export class NodeRegistry {
 
     switch (event.kind) {
       case 'sessions.snapshot': {
-        for (const s of event.sessions) {
+        const synced = this.ledger
+          ? this.ledger.syncFromSnapshot(nodeId, event.sessions, now)
+          : event.sessions;
+        for (const s of synced) {
           this.db.upsertSession(s);
         }
         const removed = this.db.pruneMissingNodeSessions(
           nodeId,
-          event.sessions.map((s) => s.id),
+          synced.map((s) => s.id),
         );
         for (const removedId of removed) {
           this.eventBus.publish({
@@ -508,8 +515,11 @@ export class NodeRegistry {
 
       case 'session.updated': {
         const prev = this.db.findSessionById(event.session.id);
-        this.db.upsertSession(event.session);
-        const persisted = this.db.findSessionById(event.session.id) ?? event.session;
+        const enriched = this.ledger
+          ? this.ledger.syncFromSessionUpdated(event.session, now)
+          : event.session;
+        this.db.upsertSession(enriched);
+        const persisted = this.db.findSessionById(enriched.id) ?? enriched;
         this.eventBus.publish({
           topic: 'session.updated',
           nodeId,
@@ -543,6 +553,7 @@ export class NodeRegistry {
 
       case 'session.removed':
         this.db.deleteSession(event.sessionId);
+        this.ledger?.markSessionRemoved(nodeId, event.sessionId, now);
         this.eventBus.publish({
           topic: 'session.removed',
           nodeId,
@@ -563,12 +574,17 @@ export class NodeRegistry {
 
       case 'ports.updated':
         this.portsByNode.set(nodeId, event.ports);
+        this.ledger?.syncNodePorts(nodeId, event.ports, now);
         this.eventBus.publish({
           topic: 'ports.updated',
           nodeId,
           payload: { nodeId, ports: event.ports },
           persist: false,
         });
+        break;
+
+      case 'command.recorded':
+        this.ledger?.recordCommand(nodeId, event.sessionId, event.recordId, event.entry, now);
         break;
     }
   }

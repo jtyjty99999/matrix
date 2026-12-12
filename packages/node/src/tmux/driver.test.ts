@@ -27,6 +27,29 @@ describe('TmuxDriver unit parsing', () => {
       agentKindHint: null,
     });
   });
+
+  it('parses window fields and @agent_hub_record_id from extended list-panes output', () => {
+    const raw =
+      '$0\x1fwork\x1f1700000000\x1f%0\x1f1001\x1f/tmp/a\x1fnode\x1f1\x1f0\x1f1\x1fclaude\x1fsess_a\x1f@0\x1f0\x1fapi\x1f1\x1fAPI Server\x1frec_111\n' +
+      '$0\x1fwork\x1f1700000000\x1f%1\x1f1002\x1f/tmp/b\x1fpython\x1f1\x1f0\x1f1\x1fgeneric\x1fsess_b\x1f@1\x1f1\x1fvllm\x1f0\x1fGPU\x1frec_222\n';
+    const panes = parseListPanesOutput(raw);
+    expect(panes).toHaveLength(2);
+    expect(panes[0]).toMatchObject({
+      windowId: '@0',
+      windowIndex: 0,
+      windowName: 'api',
+      windowActive: true,
+      paneTitle: 'API Server',
+      recordIdHint: 'rec_111',
+    });
+    expect(panes[1]).toMatchObject({
+      windowId: '@1',
+      windowIndex: 1,
+      windowName: 'vllm',
+      windowActive: false,
+      recordIdHint: 'rec_222',
+    });
+  });
 });
 
 describe('TmuxDriver + PtyManager real tmux integration (isolated socket)', () => {
@@ -64,6 +87,9 @@ describe('TmuxDriver + PtyManager real tmux integration (isolated socket)', () =
     expect(panes[0]?.managed).toBe(true);
     expect(panes[0]?.hubSessionIdHint).toBe('test-sess-1');
 
+    // Wait for interactive shell initialization before sending bracketed-paste multiline input
+    await waitForAsync(async () => (await driver.capturePane(created.paneId, 5)).trim().length > 0, 8000);
+
     // Multiline input via bracketed paste buffer
     const markerFile = path.join(tmpDir, 'out.txt');
     await driver.sendInput(
@@ -72,7 +98,10 @@ describe('TmuxDriver + PtyManager real tmux integration (isolated socket)', () =
       true,
     );
 
-    await waitFor(() => fs.existsSync(markerFile) && fs.readFileSync(markerFile, 'utf8').includes('line-beta'));
+    await waitFor(
+      () => fs.existsSync(markerFile) && fs.readFileSync(markerFile, 'utf8').includes('line-beta'),
+      8000,
+    );
     expect(fs.readFileSync(markerFile, 'utf8').trim()).toBe('line-alpha\nline-beta');
 
     // Attach PTY, receive output, resize, detach — tmux session MUST survive
@@ -128,6 +157,70 @@ describe('TmuxDriver + PtyManager real tmux integration (isolated socket)', () =
 
     await driver.killSession(first.tmuxSessionId);
   });
+
+  it('creates multiple windows inside one tmux session with independent record IDs and kills only one window', async () => {
+    const dirA = path.join(tmpDir, 'svc-a');
+    const dirB = path.join(tmpDir, 'svc-b');
+    fs.mkdirSync(dirA, { recursive: true });
+    fs.mkdirSync(dirB, { recursive: true });
+
+    const w1 = await driver.createOrAttachWindow(
+      {
+        name: 'work-stack',
+        windowName: 'api',
+        cwd: dirA,
+        agentKind: 'generic',
+        attachExistingSession: true,
+      },
+      { hubSessionId: 'sess-w1', recordId: 'rec_w1', shellOnly: true },
+    );
+    const w2 = await driver.createOrAttachWindow(
+      {
+        name: 'work-stack',
+        windowName: 'worker',
+        cwd: dirB,
+        agentKind: 'claude',
+        attachExistingSession: true,
+      },
+      { hubSessionId: 'sess-w2', recordId: 'rec_w2', shellOnly: true },
+    );
+
+    expect(w1.tmuxSessionId).toBe(w2.tmuxSessionId);
+    expect(w1.windowId).not.toBe(w2.windowId);
+
+    const panes = await driver.listPanes();
+    expect(panes).toHaveLength(2);
+    const p1 = panes.find((p) => p.windowId === w1.windowId);
+    const p2 = panes.find((p) => p.windowId === w2.windowId);
+    expect(p1?.recordIdHint).toBe('rec_w1');
+    expect(p1?.hubSessionIdHint).toBe('sess-w1');
+    expect(p1?.windowName).toBe('api');
+    expect(p2?.recordIdHint).toBe('rec_w2');
+    expect(p2?.hubSessionIdHint).toBe('sess-w2');
+    expect(p2?.windowName).toBe('worker');
+
+    // Attach PTY specifically to window 2
+    const ptyManager = new PtyManager({ socketArgs: driver.getSocketArgs() });
+    const received: string[] = [];
+    ptyManager.attach({
+      streamId: 2,
+      tmuxSessionId: w2.tmuxSessionId,
+      tmuxWindowId: w2.windowId,
+      cols: 100,
+      rows: 30,
+      onData: (chunk) => received.push(Buffer.from(chunk).toString('utf8')),
+      onClose: () => {},
+    });
+    ptyManager.write(2, new TextEncoder().encode('pwd\r'));
+    await waitFor(() => received.join('').includes('svc-b'));
+    ptyManager.close(2);
+
+    // Kill only window 2 -> window 1 must survive
+    await driver.killWindow(w2.windowId);
+    const remaining = await driver.listPanes();
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]?.windowId).toBe(w1.windowId);
+  });
 });
 
 async function waitFor(predicate: () => boolean, timeoutMs = 4000): Promise<void> {
@@ -139,4 +232,15 @@ async function waitFor(predicate: () => boolean, timeoutMs = 4000): Promise<void
     await new Promise((r) => setTimeout(r, 80));
   }
   throw new Error('Timed out waiting for condition');
+}
+
+async function waitForAsync(predicate: () => Promise<boolean>, timeoutMs = 4000): Promise<void> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if (await predicate()) {
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error('Timed out waiting for async condition');
 }

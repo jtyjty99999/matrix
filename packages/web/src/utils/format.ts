@@ -1,6 +1,11 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
-import type { SessionStatus, SessionSummary, TokenUsage } from '@agent-hub/shared';
+import type {
+  SessionStatus,
+  SessionSummary,
+  TerminalRecord,
+  TokenUsage,
+} from '@agent-hub/shared';
 
 const STATUS_PRIORITY: Record<SessionStatus, number> = {
   waiting_approval: 0,
@@ -85,12 +90,87 @@ export function filterSessions(
         s.cwd,
         s.agentKind,
         s.meta.gitBranch ?? '',
+        s.meta.windowName ?? '',
+        s.meta.groupName ?? '',
       ]
         .join(' ')
         .toLowerCase();
       return haystack.includes(q);
     }),
   );
+}
+
+export function getRecordDisplayTitle(record: TerminalRecord): string {
+  return (
+    record.displayName ||
+    record.title ||
+    (record.tmuxWindowName && record.tmuxWindowName !== record.tmuxSessionName
+      ? `${record.tmuxSessionName}:${record.tmuxWindowName}`
+      : record.tmuxSessionName)
+  );
+}
+
+export interface RecordFilterOptions {
+  readonly query: string;
+  readonly lifecycle: 'all' | 'recoverable' | 'live' | 'archived';
+  readonly nodeId: string;
+  readonly group: string;
+  readonly kindGroup: 'all' | 'agents' | 'shells';
+  readonly pinnedOnly: boolean;
+}
+
+export function filterRecords(
+  records: readonly TerminalRecord[],
+  options: RecordFilterOptions,
+): TerminalRecord[] {
+  const q = options.query.trim().toLowerCase();
+  return records.filter((rec) => {
+    if (options.lifecycle === 'recoverable') {
+      if (rec.lifecycle !== 'recoverable' && rec.lifecycle !== 'disconnected') {
+        return false;
+      }
+    } else if (options.lifecycle !== 'all' && rec.lifecycle !== options.lifecycle) {
+      return false;
+    }
+
+    if (options.nodeId !== 'all' && rec.nodeId !== options.nodeId) {
+      return false;
+    }
+    if (options.group !== 'all' && (rec.groupName ?? '') !== options.group) {
+      return false;
+    }
+    if (options.kindGroup === 'agents' && rec.agentKind !== 'claude' && rec.agentKind !== 'dsh') {
+      return false;
+    }
+    if (options.kindGroup === 'shells' && (rec.agentKind === 'claude' || rec.agentKind === 'dsh')) {
+      return false;
+    }
+    if (options.pinnedOnly && !rec.pinned) {
+      return false;
+    }
+
+    if (!q) {
+      return true;
+    }
+    const haystack = [
+      rec.displayName ?? '',
+      rec.title ?? '',
+      rec.tmuxSessionName,
+      rec.tmuxWindowName,
+      rec.groupName ?? '',
+      rec.note ?? '',
+      rec.cwd,
+      rec.gitBranch ?? '',
+      rec.externalSessionId ?? '',
+      rec.launchCommand ?? '',
+      rec.lastRunningCommand ?? '',
+      rec.resumeCommand ?? '',
+      ...rec.commandHistory.map((c) => c.command),
+    ]
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(q);
+  });
 }
 
 export function formatReviewFeedbackPrompt(params: {

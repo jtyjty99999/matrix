@@ -17,6 +17,14 @@ const ClaudeHookPayloadSchema = z
 
 export type ClaudeHookPayload = z.infer<typeof ClaudeHookPayloadSchema>;
 
+const ShellHookPayloadSchema = z.object({
+  command: z.string().min(1).max(2048),
+  cwd: z.string().max(1024).optional(),
+  sessionId: z.string().max(128).optional(),
+  recordId: z.string().max(128).optional(),
+  paneId: z.string().max(64).optional(),
+});
+
 export interface HookEventCallbackPayload {
   readonly source: 'claude';
   readonly hubSessionId: string | null;
@@ -27,18 +35,31 @@ export interface HookEventCallbackPayload {
   readonly ts: number;
 }
 
+export interface ShellHookCallbackPayload {
+  readonly source: 'shell';
+  readonly hubSessionId: string | null;
+  readonly recordId: string | null;
+  readonly paneId: string | null;
+  readonly command: string;
+  readonly cwd: string | null;
+  readonly ts: number;
+}
+
 export class LocalHookServer {
   private readonly secret: string;
   private readonly onHook: (event: HookEventCallbackPayload) => void;
+  private readonly onShellHook?: (event: ShellHookCallbackPayload) => void;
   private server: http.Server | null = null;
   private boundPort = 0;
 
   public constructor(options: {
     readonly secret?: string;
     readonly onHook: (event: HookEventCallbackPayload) => void;
+    readonly onShellHook?: (event: ShellHookCallbackPayload) => void;
   }) {
     this.secret = options.secret ?? crypto.randomBytes(24).toString('hex');
     this.onHook = options.onHook;
+    this.onShellHook = options.onShellHook;
   }
 
   public getSecret(): string {
@@ -51,6 +72,10 @@ export class LocalHookServer {
 
   public getHookUrl(): string {
     return `http://127.0.0.1:${this.boundPort}/hooks/claude`;
+  }
+
+  public getShellHookUrl(): string {
+    return `http://127.0.0.1:${this.boundPort}/hooks/shell`;
   }
 
   public async start(port = 0): Promise<number> {
@@ -81,7 +106,9 @@ export class LocalHookServer {
   }
 
   private async handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
-    if (req.method !== 'POST' || !req.url?.startsWith('/hooks/claude')) {
+    const isClaudeHook = req.method === 'POST' && Boolean(req.url?.startsWith('/hooks/claude'));
+    const isShellHook = req.method === 'POST' && Boolean(req.url?.startsWith('/hooks/shell'));
+    if (!isClaudeHook && !isShellHook) {
       res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Not found' }));
       return;
     }
@@ -106,18 +133,37 @@ export class LocalHookServer {
       return;
     }
 
-    const result = ClaudeHookPayloadSchema.safeParse(parsedJson);
-    if (!result.success) {
-      res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Invalid hook payload' }));
-      return;
-    }
-
-    const url = new URL(req.url, 'http://127.0.0.1');
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     const hubSessionId =
       url.searchParams.get('sessionId') ??
       (typeof req.headers['x-agent-session-id'] === 'string'
         ? req.headers['x-agent-session-id']
         : null);
+
+    if (isShellHook) {
+      const parsedShell = ShellHookPayloadSchema.safeParse(parsedJson);
+      if (!parsedShell.success) {
+        res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Invalid shell hook payload' }));
+        return;
+      }
+      this.onShellHook?.({
+        source: 'shell',
+        hubSessionId: parsedShell.data.sessionId ?? hubSessionId,
+        recordId: parsedShell.data.recordId ?? url.searchParams.get('recordId'),
+        paneId: parsedShell.data.paneId ?? null,
+        command: parsedShell.data.command,
+        cwd: parsedShell.data.cwd ?? null,
+        ts: Date.now(),
+      });
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true }));
+      return;
+    }
+
+    const result = ClaudeHookPayloadSchema.safeParse(parsedJson);
+    if (!result.success) {
+      res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Invalid hook payload' }));
+      return;
+    }
 
     this.onHook({
       source: 'claude',

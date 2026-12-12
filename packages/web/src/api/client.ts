@@ -1,5 +1,6 @@
 import type {
   AgentKind,
+  BatchRestoreInput,
   BrowserServerEvent,
   CreateSessionInput,
   DiscoveredPort,
@@ -8,11 +9,24 @@ import type {
   GitDiffResult,
   GitStatusResult,
   NodeSummary,
+  RestoreRecordInput,
+  RestoreRecordResult,
   SessionAction,
   SessionSummary,
+  TerminalRecord,
+  TerminalRecordLifecycle,
   TimelineItem,
   UpdateSessionInput,
+  UpdateTerminalRecordInput,
 } from '@agent-hub/shared';
+
+export interface ListRecordsFilter {
+  readonly nodeId?: string;
+  readonly lifecycle?: TerminalRecordLifecycle;
+  readonly group?: string;
+  readonly pinned?: boolean;
+  readonly q?: string;
+}
 
 interface ApiEnvelope<T> {
   readonly success: boolean;
@@ -171,6 +185,61 @@ export class ApiClient {
 
   public async killSession(sessionId: string): Promise<void> {
     await this.request('DELETE', `/api/sessions/${encodeURIComponent(sessionId)}`);
+  }
+
+  public async listRecords(filter: ListRecordsFilter = {}): Promise<TerminalRecord[]> {
+    const params = new URLSearchParams();
+    if (filter.nodeId) {
+      params.set('nodeId', filter.nodeId);
+    }
+    if (filter.lifecycle) {
+      params.set('lifecycle', filter.lifecycle);
+    }
+    if (filter.group) {
+      params.set('group', filter.group);
+    }
+    if (filter.pinned !== undefined) {
+      params.set('pinned', String(filter.pinned));
+    }
+    if (filter.q && filter.q.trim().length > 0) {
+      params.set('q', filter.q.trim());
+    }
+    const qs = params.toString();
+    return this.request<TerminalRecord[]>('GET', `/api/records${qs ? `?${qs}` : ''}`);
+  }
+
+  public async getRecord(recordId: string): Promise<TerminalRecord> {
+    return this.request<TerminalRecord>('GET', `/api/records/${encodeURIComponent(recordId)}`);
+  }
+
+  public async updateRecord(
+    recordId: string,
+    patch: UpdateTerminalRecordInput,
+  ): Promise<TerminalRecord> {
+    return this.request<TerminalRecord>(
+      'PATCH',
+      `/api/records/${encodeURIComponent(recordId)}`,
+      patch,
+    );
+  }
+
+  public async deleteRecord(recordId: string): Promise<void> {
+    await this.request('DELETE', `/api/records/${encodeURIComponent(recordId)}`);
+  }
+
+  public async restoreRecord(
+    recordId: string,
+    input: RestoreRecordInput,
+  ): Promise<RestoreRecordResult> {
+    return this.request<RestoreRecordResult>(
+      'POST',
+      `/api/records/${encodeURIComponent(recordId)}/restore`,
+      input,
+    );
+  }
+
+  public async restoreRecordsBatch(input: BatchRestoreInput): Promise<RestoreRecordResult[]> {
+    return this.request<RestoreRecordResult[]>('POST', '/api/records/restore-batch', input);
   }
 
   public async getTimeline(

@@ -4,7 +4,11 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DiscoveredPane, TmuxDriver } from '../tmux/driver.js';
-import { LocalHookServer, type HookEventCallbackPayload } from '../hooks/hook-server.js';
+import {
+  LocalHookServer,
+  type HookEventCallbackPayload,
+  type ShellHookCallbackPayload,
+} from '../hooks/hook-server.js';
 import { ClaudeAdapter, encodeClaudeProjectDir } from './claude-adapter.js';
 import { DshAdapter, dshProjectDirName } from './dsh-adapter.js';
 import { GenericAdapter, stripAnsi } from './generic-adapter.js';
@@ -27,6 +31,12 @@ function makePane(overrides: Partial<DiscoveredPane> = {}): DiscoveredPane {
     managed: true,
     agentKindHint: null,
     hubSessionIdHint: 'sess-1',
+    windowId: '@1',
+    windowIndex: 0,
+    windowName: 'main',
+    windowActive: true,
+    paneTitle: '',
+    recordIdHint: null,
     ...overrides,
   };
 }
@@ -269,12 +279,15 @@ describe('GenericAdapter', () => {
 describe('LocalHookServer', () => {
   let server: LocalHookServer;
   const received: HookEventCallbackPayload[] = [];
+  const receivedShell: ShellHookCallbackPayload[] = [];
 
   beforeEach(async () => {
     received.length = 0;
+    receivedShell.length = 0;
     server = new LocalHookServer({
       secret: 'test-hook-secret',
       onHook: (ev) => received.push(ev),
+      onShellHook: (ev) => receivedShell.push(ev),
     });
     await server.start(0);
   });
@@ -283,7 +296,7 @@ describe('LocalHookServer', () => {
     await server.stop();
   });
 
-  it('rejects unauthenticated requests and delivers authenticated Claude hook events', async () => {
+  it('rejects unauthenticated requests and delivers authenticated Claude and Shell hook events', async () => {
     const resUnauthorized = await fetch(server.getHookUrl(), {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-agent-hook-secret': 'wrong' },
@@ -306,5 +319,23 @@ describe('LocalHookServer', () => {
     expect(received[0]?.hubSessionId).toBe('sess-99');
     expect(received[0]?.eventName).toBe('PermissionRequest');
     expect(received[0]?.payload.tool_name).toBe('Bash');
+
+    const resShellUnauth = await fetch(server.getShellHookUrl(), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-agent-hook-secret': 'wrong' },
+      body: JSON.stringify({ command: 'git status' }),
+    });
+    expect(resShellUnauth.status).toBe(401);
+
+    const resShellOk = await fetch(`${server.getShellHookUrl()}?sessionId=sess-99&recordId=rec_abc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-agent-hook-secret': 'test-hook-secret' },
+      body: JSON.stringify({ command: 'git status -s', cwd: '/tmp/repo' }),
+    });
+    expect(resShellOk.status).toBe(200);
+    expect(receivedShell).toHaveLength(1);
+    expect(receivedShell[0]?.command).toBe('git status -s');
+    expect(receivedShell[0]?.recordId).toBe('rec_abc');
+    expect(receivedShell[0]?.hubSessionId).toBe('sess-99');
   });
 });

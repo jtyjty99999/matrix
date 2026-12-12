@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { StatusSignal, TimelineItem, TokenUsage } from '@agent-hub/shared';
 import { mergeTimelineItems } from '@agent-hub/shared';
 import type { DiscoveredPane } from '../tmux/driver.js';
+import { extractAgentCliOptions } from '../history/command-tracker.js';
 import type { ProcessInfo } from './proc-tree.js';
 import type { AdapterPollResult, AgentAdapter } from './types.js';
 
@@ -115,12 +116,15 @@ export class ClaudeAdapter implements AgentAdapter {
       }
     }
 
+    const cliOpts = extractAgentCliOptions('claude', descendants);
+
     return {
       matched: true,
       agentKind: 'claude',
       externalSessionId: state.externalSessionId,
       title: state.title,
       permissionMode: state.permissionMode,
+      agentArgs: cliOpts.agentArgs,
       usage: state.usage,
       newItems,
       statusSignals: signals,

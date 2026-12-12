@@ -98,6 +98,7 @@ export class BrowserWsHub {
       {
         kind: 'pty',
         tmuxSessionId: session.tmuxSessionId,
+        tmuxWindowId: session.meta.windowId,
         cols: Math.max(20, Math.min(400, cols)),
         rows: Math.max(5, Math.min(150, rows)),
       },
@@ -238,6 +239,11 @@ export class BrowserWsHub {
           status: p.status,
           summary: p.summary,
         });
+        break;
+      }
+      case 'records.updated': {
+        const p = event.payload as { nodeId: string };
+        this.broadcast({ type: 'records.updated', nodeId: p.nodeId });
         break;
       }
       default:

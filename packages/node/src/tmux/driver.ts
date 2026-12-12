@@ -23,6 +23,12 @@ const LIST_PANES_FORMAT = [
   '#{@agent_hub_managed}',
   '#{@agent_hub_kind}',
   '#{@agent_hub_id}',
+  '#{window_id}',
+  '#{window_index}',
+  '#{window_name}',
+  '#{window_active}',
+  '#{pane_title}',
+  '#{@agent_hub_record_id}',
 ].join(FIELD_SEP);
 
 export interface DiscoveredPane {
@@ -38,6 +44,23 @@ export interface DiscoveredPane {
   readonly managed: boolean;
   readonly agentKindHint: AgentKind | null;
   readonly hubSessionIdHint: string | null;
+  readonly windowId: string;
+  readonly windowIndex: number;
+  readonly windowName: string;
+  readonly windowActive: boolean;
+  readonly paneTitle: string;
+  readonly recordIdHint: string | null;
+}
+
+export interface CreatedTmuxWindow {
+  readonly tmuxSessionId: string;
+  readonly tmuxName: string;
+  readonly windowId: string;
+  readonly windowIndex: number;
+  readonly windowName: string;
+  readonly paneId: string;
+  readonly cwd: string;
+  readonly worktreePath?: string;
 }
 
 export interface TmuxDriverOptions {
@@ -118,13 +141,36 @@ export class TmuxDriver {
     return parseListPanesOutput(out);
   }
 
+  public async hasSession(target: string): Promise<boolean> {
+    try {
+      await this.runTmux(['has-session', '-t', target]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   public async createSession(
     input: CreateSessionInput,
     options: {
       readonly env?: Record<string, string>;
       readonly hubSessionId?: string;
+      readonly recordId?: string;
+      readonly shellOnly?: boolean;
     } = {},
-  ): Promise<{ readonly tmuxSessionId: string; readonly tmuxName: string; readonly cwd: string; readonly worktreePath?: string }> {
+  ): Promise<CreatedTmuxWindow> {
+    return this.createOrAttachWindow(input, options);
+  }
+
+  public async createOrAttachWindow(
+    input: CreateSessionInput,
+    options: {
+      readonly env?: Record<string, string>;
+      readonly hubSessionId?: string;
+      readonly recordId?: string;
+      readonly shellOnly?: boolean;
+    } = {},
+  ): Promise<CreatedTmuxWindow> {
     let targetCwd = path.resolve(input.cwd);
     let worktreePath: string | undefined;
 
@@ -137,7 +183,25 @@ export class TmuxDriver {
       targetCwd = worktreePath;
     }
 
-    const args: string[] = ['new-session', '-d', '-P', '-F', `#{session_id}${FIELD_SEP}#{session_name}`, '-s', input.name, '-c', targetCwd];
+    const createFmt = [
+      '#{session_id}',
+      '#{session_name}',
+      '#{window_id}',
+      '#{window_index}',
+      '#{window_name}',
+      '#{pane_id}',
+    ].join(FIELD_SEP);
+
+    const attachExisting = Boolean(input.attachExistingSession) && (await this.hasSession(input.name));
+    const args: string[] = attachExisting
+      ? ['new-window', '-d', '-P', '-F', createFmt, '-t', input.name, '-c', targetCwd]
+      : ['new-session', '-d', '-P', '-F', createFmt, '-s', input.name, '-c', targetCwd];
+
+    const requestedWindowName = input.windowName?.trim();
+    if (requestedWindowName) {
+      args.push('-n', requestedWindowName);
+    }
+
     if (options.env) {
       for (const [key, val] of Object.entries(options.env)) {
         args.push('-e', `${key}=${val}`);
@@ -145,39 +209,76 @@ export class TmuxDriver {
     }
 
     const createdOut = await this.runTmux(args);
-    const [tmuxSessionId, tmuxName] = createdOut.trim().split(FIELD_SEP);
-    if (!tmuxSessionId || !tmuxName) {
-      throw new AppError('TMUX_ERROR', `Unexpected tmux new-session output: ${createdOut}`);
+    const [tmuxSessionId, tmuxName, windowId, windowIndexRaw, windowName, paneId] = createdOut
+      .trim()
+      .split(FIELD_SEP);
+    if (!tmuxSessionId || !tmuxName || !windowId || !paneId) {
+      throw new AppError('TMUX_ERROR', `Unexpected tmux creation output: ${createdOut}`);
     }
 
     await this.runTmux(['set-option', '-t', tmuxSessionId, 'window-size', 'latest']);
-    await this.runTmux(['set-window-option', '-t', tmuxSessionId, 'aggressive-resize', 'on']);
-    await this.runTmux(['set-option', '-t', tmuxSessionId, '@agent_hub_managed', '1']);
-    await this.runTmux(['set-option', '-t', tmuxSessionId, '@agent_hub_kind', input.agentKind]);
+    await this.runTmux(['set-window-option', '-t', windowId, 'aggressive-resize', 'on']);
+    await this.runTmux(['set-window-option', '-t', windowId, '@agent_hub_managed', '1']);
+    await this.runTmux(['set-window-option', '-t', windowId, '@agent_hub_kind', input.agentKind]);
     if (options.hubSessionId) {
-      await this.runTmux(['set-option', '-t', tmuxSessionId, '@agent_hub_id', options.hubSessionId]);
+      await this.runTmux(['set-window-option', '-t', windowId, '@agent_hub_id', options.hubSessionId]);
+    }
+    const effectiveRecordId = options.recordId ?? input.recordId;
+    if (effectiveRecordId) {
+      await this.runTmux([
+        'set-window-option',
+        '-t',
+        windowId,
+        '@agent_hub_record_id',
+        effectiveRecordId,
+      ]);
     }
 
-    const launchCmd = resolvePresetCommand(input.agentKind, input.command);
+    const launchCmd = options.shellOnly ? null : resolvePresetCommand(input.agentKind, input.command);
     if (launchCmd) {
-      await this.sendInput(tmuxSessionId, launchCmd, true);
+      await this.sendInput(paneId, launchCmd, true);
     }
 
-    return { tmuxSessionId, tmuxName, cwd: targetCwd, worktreePath };
+    return {
+      tmuxSessionId,
+      tmuxName,
+      windowId,
+      windowIndex: Number.parseInt(windowIndexRaw ?? '0', 10) || 0,
+      windowName: windowName || requestedWindowName || tmuxName,
+      paneId,
+      cwd: targetCwd,
+      worktreePath,
+    };
   }
 
   public async adoptSession(target: string, managed: boolean, agentKind?: AgentKind): Promise<void> {
-    await this.runTmux(['set-option', '-t', target, '@agent_hub_managed', managed ? '1' : '0']);
+    const isWindowTarget = target.startsWith('@');
+    const setCmd = isWindowTarget ? 'set-window-option' : 'set-option';
+    await this.runTmux([setCmd, '-t', target, '@agent_hub_managed', managed ? '1' : '0']);
     if (agentKind) {
-      await this.runTmux(['set-option', '-t', target, '@agent_hub_kind', agentKind]);
+      await this.runTmux([setCmd, '-t', target, '@agent_hub_kind', agentKind]);
     }
-    if (managed) {
+    if (managed && !isWindowTarget) {
       await this.runTmux(['set-option', '-t', target, 'window-size', 'latest']);
     }
   }
 
+  public async selectWindow(windowId: string): Promise<void> {
+    await this.runTmux(['select-window', '-t', windowId], {
+      allowNoServer: true,
+      allowMissingTarget: true,
+    });
+  }
+
   public async renameSession(target: string, newName: string): Promise<void> {
     await this.runTmux(['rename-session', '-t', target, newName]);
+  }
+
+  public async killWindow(windowId: string): Promise<void> {
+    await this.runTmux(['kill-window', '-t', windowId], {
+      allowNoServer: true,
+      allowMissingTarget: true,
+    });
   }
 
   public async killSession(target: string): Promise<void> {
@@ -252,6 +353,12 @@ export function parseListPanesOutput(stdout: string): DiscoveredPane[] {
       managed: parts[9] === '1',
       agentKindHint: validKind,
       hubSessionIdHint: parts[11] ? parts[11] : null,
+      windowId: parts[12] ?? '',
+      windowIndex: Number.parseInt(parts[13] ?? '0', 10) || 0,
+      windowName: parts[14] || parts[1] || '',
+      windowActive: parts[15] !== undefined ? parts[15] === '1' : parts[7] === '1',
+      paneTitle: parts[16] ?? '',
+      recordIdHint: parts[17] ? parts[17] : null,
     });
   }
   return panes;

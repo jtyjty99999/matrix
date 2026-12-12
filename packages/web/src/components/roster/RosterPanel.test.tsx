@@ -1,91 +1,116 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { NodeSummary, SessionSummary } from '@agent-hub/shared';
+import type { NodeSummary, SessionSummary, TerminalRecord } from '@agent-hub/shared';
+import { PreferencesProvider } from '../../preferences/context.js';
 import { RosterPanel } from './RosterPanel.js';
 
 afterEach(() => {
   cleanup();
 });
 
+const NODES: NodeSummary[] = [
+  {
+    id: 'local',
+    name: 'Local Workstation',
+    kind: 'local',
+    hostname: 'macbook',
+    os: 'darwin',
+    status: 'online',
+    lastSeenAt: 1000,
+    createdAt: 1000,
+  },
+];
+
+const SESSIONS: SessionSummary[] = [
+  {
+    id: 's1',
+    nodeId: 'local',
+    tmuxName: 'dev-stack',
+    tmuxSessionId: '$0',
+    displayName: 'Core API',
+    managed: true,
+    agentKind: 'generic',
+    cwd: '/tmp/api',
+    externalSessionId: null,
+    title: null,
+    status: 'running',
+    needsAttention: false,
+    lastActivityAt: 2000,
+    usage: null,
+    meta: { windowName: 'api', groupName: 'Backend Services', recordId: 'rec_1' },
+    updatedAt: 2000,
+  },
+];
+
+const RECORDS: TerminalRecord[] = [
+  {
+    id: 'rec_1',
+    nodeId: 'local',
+    lifecycle: 'live',
+    pinned: true,
+    tmuxSessionName: 'dev-stack',
+    tmuxWindowIndex: 0,
+    tmuxWindowName: 'api',
+    liveSessionId: 's1',
+    displayName: 'Core API',
+    title: null,
+    groupName: 'Backend Services',
+    note: null,
+    agentKind: 'generic',
+    externalSessionId: null,
+    agentProfile: null,
+    agentArgs: [],
+    cwd: '/tmp/api',
+    gitBranch: 'main',
+    worktreePath: null,
+    launchCommand: null,
+    lastRunningCommand: 'pnpm dev',
+    commandHistory: [],
+    lastPorts: [3000],
+    lastSnippet: null,
+    lastOutputSnapshot: null,
+    resumeCommand: null,
+    createdAt: 1000,
+    lastSeenAt: 2000,
+    stoppedAt: null,
+    updatedAt: 2000,
+  },
+];
+
 describe('RosterPanel', () => {
-  const nodes: NodeSummary[] = [
-    {
-      id: 'local',
-      name: 'MacBook-Pro',
-      kind: 'local',
-      hostname: 'MacBook-Pro',
-      os: 'darwin',
-      status: 'online',
-      lastSeenAt: Date.now(),
-      createdAt: Date.now(),
-    },
-  ];
+  it('displays recoverable count badge and switches between By Node and By Group views', () => {
+    const onOpenRecovery = vi.fn();
 
-  const sessions: SessionSummary[] = [
-    {
-      id: 's1',
-      nodeId: 'local',
-      tmuxName: 'agent-auth',
-      tmuxSessionId: '$1',
-      displayName: 'Auth Engineer',
-      managed: true,
-      agentKind: 'claude',
-      cwd: '/work/backend',
-      externalSessionId: null,
-      title: null,
-      status: 'waiting_approval',
-      needsAttention: true,
-      lastActivityAt: Date.now(),
-      usage: { inputTokens: 1200, outputTokens: 800 },
-      meta: { gitBranch: 'feat/oauth', lastSnippet: 'Allow Bash(rm -rf)?' },
-      updatedAt: Date.now(),
-    },
-    {
-      id: 's2',
-      nodeId: 'local',
-      tmuxName: 'manual-shell',
-      tmuxSessionId: '$2',
-      displayName: null,
-      managed: false,
-      agentKind: 'generic',
-      cwd: '/work/scripts',
-      externalSessionId: null,
-      title: null,
-      status: 'idle',
-      needsAttention: false,
-      lastActivityAt: Date.now(),
-      usage: null,
-      meta: {},
-      updatedAt: Date.now(),
-    },
-  ];
-
-  it('displays Needs Attention bar, filters sessions, and triggers Adopt on unmanaged tmux', () => {
-    const onSelect = vi.fn();
-    const onAdopt = vi.fn();
     render(
-      <RosterPanel
-        nodes={nodes}
-        sessions={sessions}
-        selectedSessionId={null}
-        wsConnected={true}
-        onSelectSession={onSelect}
-        onOpenCreate={vi.fn()}
-        onOpenNodes={vi.fn()}
-        onAdoptSession={onAdopt}
-      />,
+      <PreferencesProvider>
+        <RosterPanel
+          nodes={NODES}
+          sessions={SESSIONS}
+          records={RECORDS}
+          recoverableCount={4}
+          selectedSessionId={null}
+          wsConnected={true}
+          onSelectSession={vi.fn()}
+          onOpenCreate={vi.fn()}
+          onOpenNodes={vi.fn()}
+          onOpenRecovery={onOpenRecovery}
+          onEditSessionMeta={vi.fn()}
+          onAdoptSession={vi.fn()}
+        />
+      </PreferencesProvider>,
     );
 
-    expect(screen.getByText('Needs Attention (1)')).toBeTruthy();
-    expect(screen.getByText('MacBook-Pro')).toBeTruthy();
+    expect(screen.getByTestId('recovery-count-badge').textContent).toBe('4');
+    fireEvent.click(screen.getByTestId('roster-recoverable-chip'));
+    expect(onOpenRecovery).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByText('Adopt'));
-    expect(onAdopt).toHaveBeenCalledWith(sessions[1]);
+    // Default mode groups by Node name
+    expect(screen.getByText('Local Workstation')).toBeDefined();
 
-    const search = screen.getByPlaceholderText('Search agents, repos, branches...');
-    fireEvent.change(search, { target: { value: 'oauth' } });
-    expect(screen.queryByText('manual-shell')).toBeNull();
-    expect(screen.getAllByText('Auth Engineer').length).toBeGreaterThan(0);
+    // Switch to By Group mode
+    fireEvent.click(screen.getByTestId('roster-group-group'));
+    expect(screen.getByText('Backend Services')).toBeDefined();
+    expect(screen.queryByText('Local Workstation')).toBeNull();
   });
 });

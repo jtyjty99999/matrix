@@ -12,7 +12,9 @@ import { HubDatabase } from './db/database.js';
 import { HubEventBus } from './events/event-bus.js';
 import { NodeRegistry } from './nodes/registry.js';
 import { registerPreviewProxyRoutes } from './preview/proxy.js';
+import { TerminalLedgerService } from './records/ledger.js';
 import { registerApiRoutes } from './routes/api.js';
+import { registerRecordRoutes } from './routes/records.js';
 import { AuthService } from './security/auth.js';
 import { BrowserWsHub } from './ws/browser-hub.js';
 import { registerWsRoutes } from './ws/routes.js';
@@ -37,6 +39,7 @@ export interface HubServerInstance {
   readonly auth: AuthService;
   readonly eventBus: HubEventBus;
   readonly registry: NodeRegistry;
+  readonly ledger: TerminalLedgerService;
   readonly localNode: NodeRuntime | null;
   start(host?: string, port?: number): Promise<string>;
   stop(): Promise<void>;
@@ -46,7 +49,10 @@ export async function createHubServer(options: CreateHubServerOptions): Promise<
   const db = new HubDatabase(options.dbPath);
   const eventBus = new HubEventBus(db);
   const auth = new AuthService(db, options.allowedOrigins ?? []);
-  const registry = new NodeRegistry(db, eventBus);
+  const ledger = new TerminalLedgerService(db, eventBus);
+  ledger.markAllLiveDisconnectedOnStartup();
+  const registry = new NodeRegistry(db, eventBus, ledger);
+  ledger.attachConnectionProvider(registry);
   const browserHub = new BrowserWsHub(db, eventBus, registry);
 
   if (options.adminUsername && options.adminPassword) {
@@ -115,9 +121,16 @@ export async function createHubServer(options: CreateHubServerOptions): Promise<
     db,
     auth,
     registry,
+    ledger,
     secureCookies: options.secureCookies ?? false,
     loginRateLimitMax: options.loginRateLimitMax,
     getListenInfo: () => listenInfo,
+  });
+  registerRecordRoutes(app, {
+    db,
+    auth,
+    ledger,
+    eventBus,
   });
   registerWsRoutes(app, auth, registry, browserHub);
   registerPreviewProxyRoutes(app, auth, registry);
@@ -156,6 +169,7 @@ export async function createHubServer(options: CreateHubServerOptions): Promise<
     auth,
     eventBus,
     registry,
+    ledger,
     localNode,
     async start(host = '127.0.0.1', port = 7777): Promise<string> {
       if (localNode) {

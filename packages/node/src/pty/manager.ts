@@ -78,6 +78,7 @@ export const defaultPtyFactory: PtyFactory = {
 export interface AttachPtyOptions {
   readonly streamId: number;
   readonly tmuxSessionId: string;
+  readonly tmuxWindowId?: string;
   readonly cols: number;
   readonly rows: number;
   readonly onData: (chunk: Uint8Array) => void;
@@ -123,11 +124,25 @@ export class PtyManager {
     }
     env['TERM'] = 'xterm-256color';
 
-    const pty = this.factory.spawn(
-      this.tmuxBin,
-      [...this.socketArgs, 'attach-session', '-t', options.tmuxSessionId],
-      { name: 'xterm-256color', cols, rows, env },
-    );
+    const tmuxArgs = options.tmuxWindowId
+      ? [
+          ...this.socketArgs,
+          'select-window',
+          '-t',
+          options.tmuxWindowId,
+          ';',
+          'attach-session',
+          '-t',
+          options.tmuxSessionId,
+        ]
+      : [...this.socketArgs, 'attach-session', '-t', options.tmuxSessionId];
+
+    const pty = this.factory.spawn(this.tmuxBin, tmuxArgs, {
+      name: 'xterm-256color',
+      cols,
+      rows,
+      env,
+    });
 
     const entry: ActivePtyEntry = {
       pty,

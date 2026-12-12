@@ -10,6 +10,7 @@ import type {
   TokenUsage,
 } from '@agent-hub/shared';
 import { SessionMetaSchema, TokenUsageSchema } from '@agent-hub/shared';
+import { TerminalRecordsRepository } from './records-repo.js';
 
 export interface UserRecord {
   readonly id: string;
@@ -109,8 +110,50 @@ CREATE INDEX IF NOT EXISTS idx_sessions_node_managed ON sessions(node_id, manage
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at);
 `;
 
+const MIGRATION_V2 = `
+CREATE TABLE IF NOT EXISTS terminal_records (
+  id TEXT PRIMARY KEY,
+  node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+  lifecycle TEXT NOT NULL DEFAULT 'live',
+  pinned INTEGER NOT NULL DEFAULT 0,
+  tmux_session_name TEXT NOT NULL,
+  tmux_window_index INTEGER NOT NULL DEFAULT 0,
+  tmux_window_name TEXT NOT NULL DEFAULT '',
+  live_session_id TEXT,
+  display_name TEXT,
+  title TEXT,
+  group_name TEXT,
+  note TEXT,
+  agent_kind TEXT NOT NULL,
+  external_session_id TEXT,
+  agent_profile TEXT,
+  agent_args_json TEXT NOT NULL DEFAULT '[]',
+  cwd TEXT NOT NULL,
+  git_branch TEXT,
+  worktree_path TEXT,
+  launch_command TEXT,
+  last_running_command TEXT,
+  command_history_json TEXT NOT NULL DEFAULT '[]',
+  last_ports_json TEXT NOT NULL DEFAULT '[]',
+  last_snippet TEXT,
+  last_output_snapshot TEXT,
+  created_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL,
+  stopped_at INTEGER,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_terminal_records_node_lifecycle
+  ON terminal_records(node_id, lifecycle);
+CREATE INDEX IF NOT EXISTS idx_terminal_records_group
+  ON terminal_records(group_name);
+CREATE INDEX IF NOT EXISTS idx_terminal_records_live
+  ON terminal_records(live_session_id);
+`;
+
 export class HubDatabase {
   private readonly db: DatabaseSync;
+  public readonly records: TerminalRecordsRepository;
 
   public constructor(dbPath: string) {
     this.db = new DatabaseSync(dbPath);
@@ -120,17 +163,24 @@ export class HubDatabase {
     this.db.exec('PRAGMA foreign_keys = ON;');
     this.db.exec('PRAGMA busy_timeout = 5000;');
     this.migrate();
+    this.records = new TerminalRecordsRepository(this.db);
   }
 
   private migrate(): void {
     this.db.exec(MIGRATION_V1);
+    this.ensureMigrationVersion(1);
+    this.db.exec(MIGRATION_V2);
+    this.ensureMigrationVersion(2);
+  }
+
+  private ensureMigrationVersion(version: number): void {
     const existing = this.db
-      .prepare('SELECT version FROM schema_migrations WHERE version = 1')
-      .get() as { version: number } | undefined;
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get(version) as { version: number } | undefined;
     if (!existing) {
       this.db
-        .prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?)')
-        .run(Date.now());
+        .prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)')
+        .run(version, Date.now());
     }
   }
 
@@ -284,6 +334,14 @@ export class HubDatabase {
 
   // --- Sessions ---
   public upsertSession(session: SessionSummary): void {
+    const existing = this.findSessionById(session.id);
+    const mergedMeta: SessionMeta = existing
+      ? {
+          ...existing.meta,
+          ...stripUndefinedMeta(session.meta),
+        }
+      : session.meta;
+
     this.db
       .prepare(
         `INSERT INTO sessions (
@@ -322,7 +380,7 @@ export class HubDatabase {
         session.needsAttention ? 1 : 0,
         session.lastActivityAt,
         session.usage ? JSON.stringify(session.usage) : null,
-        JSON.stringify(session.meta),
+        JSON.stringify(mergedMeta),
         session.updatedAt,
       );
   }
@@ -390,6 +448,10 @@ export class HubDatabase {
     this.db
       .prepare('UPDATE sessions SET status = ?, updated_at = ? WHERE node_id = ?')
       .run('offline', now, nodeId);
+  }
+
+  public markAllSessionsOffline(now: number): void {
+    this.db.prepare('UPDATE sessions SET status = ?, updated_at = ?').run('offline', now);
   }
 
   public deleteSession(id: string): boolean {
@@ -503,4 +565,14 @@ function mapSessionRow(row: Record<string, unknown>): SessionSummary {
     meta: metaParsed.success ? metaParsed.data : {},
     updatedAt: Number(row['updated_at']),
   };
+}
+
+function stripUndefinedMeta(meta: SessionMeta): SessionMeta {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(meta)) {
+    if (value !== undefined) {
+      result[key] = value;
+    }
+  }
+  return result as SessionMeta;
 }

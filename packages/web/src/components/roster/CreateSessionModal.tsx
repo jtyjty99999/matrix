@@ -4,8 +4,23 @@ import type { AgentKind, CreateSessionInput, NodeSummary } from '@agent-hub/shar
 import { usePreferences } from '../../preferences/context.js';
 import type { TranslationKey } from '../../preferences/translations.js';
 
+export interface CreateSessionInitialValues {
+  readonly nodeId?: string;
+  readonly name?: string;
+  readonly windowName?: string;
+  readonly displayName?: string;
+  readonly groupName?: string;
+  readonly cwd?: string;
+  readonly agentKind?: AgentKind;
+  readonly command?: string;
+  readonly recordId?: string;
+  readonly attachExistingSession?: boolean;
+}
+
 interface CreateSessionModalProps {
   readonly nodes: readonly NodeSummary[];
+  readonly existingGroups?: readonly string[];
+  readonly initialValues?: CreateSessionInitialValues | null;
   readonly onClose: () => void;
   readonly onCreate: (nodeId: string, input: CreateSessionInput) => Promise<void>;
 }
@@ -22,15 +37,26 @@ const AGENT_PRESETS: ReadonlyArray<{
   { kind: 'daemon', labelKey: 'create.presetDaemon', defaultCmd: '' },
 ];
 
-export function CreateSessionModal({ nodes, onClose, onCreate }: CreateSessionModalProps) {
+export function CreateSessionModal({
+  nodes,
+  existingGroups = [],
+  initialValues,
+  onClose,
+  onCreate,
+}: CreateSessionModalProps) {
   const { t } = usePreferences();
   const onlineNodes = nodes.filter((n) => n.status === 'online');
-  const [nodeId, setNodeId] = useState(onlineNodes[0]?.id ?? nodes[0]?.id ?? 'local');
-  const [name, setName] = useState('');
-  const [displayName, setDisplayName] = useState('');
-  const [cwd, setCwd] = useState('');
-  const [agentKind, setAgentKind] = useState<AgentKind>('claude');
-  const [command, setCommand] = useState('claude');
+  const [nodeId, setNodeId] = useState(
+    initialValues?.nodeId ?? onlineNodes[0]?.id ?? nodes[0]?.id ?? 'local',
+  );
+  const [name, setName] = useState(initialValues?.name ?? '');
+  const [displayName, setDisplayName] = useState(initialValues?.displayName ?? '');
+  const [groupName, setGroupName] = useState(initialValues?.groupName ?? '');
+  const [cwd, setCwd] = useState(initialValues?.cwd ?? '');
+  const [agentKind, setAgentKind] = useState<AgentKind>(initialValues?.agentKind ?? 'claude');
+  const [command, setCommand] = useState(
+    initialValues?.command !== undefined ? initialValues.command : 'claude',
+  );
   const [useWorktree, setUseWorktree] = useState(false);
   const [branch, setBranch] = useState('');
   const [baseRef, setBaseRef] = useState('HEAD');
@@ -53,6 +79,10 @@ export function CreateSessionModal({ nodes, onClose, onCreate }: CreateSessionMo
       const payload: CreateSessionInput = {
         name: name.trim(),
         displayName: displayName.trim() || undefined,
+        groupName: groupName.trim() || undefined,
+        windowName: initialValues?.windowName,
+        recordId: initialValues?.recordId,
+        attachExistingSession: initialValues?.attachExistingSession,
         cwd: cwd.trim(),
         agentKind,
         command: command.trim() || undefined,
@@ -154,6 +184,24 @@ export function CreateSessionModal({ nodes, onClose, onCreate }: CreateSessionMo
           </div>
 
           <label className="block space-y-1 text-xs">
+            <span className="text-slate-400">{t('create.groupName')}</span>
+            <input
+              type="text"
+              list="create-session-groups"
+              value={groupName}
+              onChange={(e) => setGroupName(e.target.value)}
+              placeholder={t('create.groupPlaceholder')}
+              data-testid="create-session-group"
+              className="w-full rounded-lg border border-slate-700 bg-[#0b0e14] px-3 py-2 text-sm text-slate-100 outline-none focus:border-sky-500"
+            />
+            <datalist id="create-session-groups">
+              {existingGroups.map((g) => (
+                <option key={g} value={g} />
+              ))}
+            </datalist>
+          </label>
+
+          <label className="block space-y-1 text-xs">
             <span className="text-slate-400">{t('create.cwd')}</span>
             <input
               type="text"
@@ -179,8 +227,8 @@ export function CreateSessionModal({ nodes, onClose, onCreate }: CreateSessionMo
           </label>
 
           {/* Optional Git Worktree Isolation */}
-          <div className="rounded-xl border border-slate-800 bg-[#0b0e14]/70 p-3 space-y-3">
-            <label className="flex items-center gap-2 text-xs font-medium text-slate-200 cursor-pointer">
+          <div className="space-y-3 rounded-xl border border-slate-800 bg-[#0b0e14]/70 p-3">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-200">
               <input
                 type="checkbox"
                 checked={useWorktree}

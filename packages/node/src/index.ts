@@ -9,6 +9,7 @@ export * from './adapters/claude-adapter.js';
 export * from './adapters/dsh-adapter.js';
 export * from './adapters/generic-adapter.js';
 export * from './hooks/hook-server.js';
+export * from './history/command-tracker.js';
 export * from './preview/forwarder.js';
 export * from './runtime.js';
 export * from './transport/ws-client.js';

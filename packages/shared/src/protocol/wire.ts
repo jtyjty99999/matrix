@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CommandHistoryEntrySchema } from '../domain/record.js';
 import {
   DiscoveredPortSchema,
   SessionSummarySchema,
@@ -98,6 +99,12 @@ export const NodeEventSchema = z.discriminatedUnion('kind', [
     kind: z.literal('ports.updated'),
     ports: z.array(DiscoveredPortSchema),
   }),
+  z.object({
+    kind: z.literal('command.recorded'),
+    sessionId: z.string().min(1),
+    recordId: z.string().min(1).optional(),
+    entry: CommandHistoryEntrySchema,
+  }),
 ]);
 export type NodeEvent = z.infer<typeof NodeEventSchema>;
 
@@ -105,6 +112,7 @@ export const StreamOpenParamsSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('pty'),
     tmuxSessionId: z.string().min(1),
+    tmuxWindowId: z.string().min(1).optional(),
     cols: z.number().int().min(20).max(400),
     rows: z.number().int().min(5).max(150),
   }),
@@ -229,6 +237,10 @@ export const BrowserServerEventSchema = z.discriminatedUnion('type', [
     nodeId: z.string(),
     status: z.enum(['waiting_approval', 'error', 'idle']),
     summary: z.string(),
+  }),
+  z.object({
+    type: z.literal('records.updated'),
+    nodeId: z.string(),
   }),
   z.object({ type: z.literal('pong'), ts: z.number().int().nonnegative() }),
 ]);

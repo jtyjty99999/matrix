@@ -8,6 +8,7 @@ import {
   CreateSessionInputSchema,
   createInitialStatusState,
   mergeTimelineItems,
+  redactSensitiveText,
   SessionActionSchema,
   SessionInputSchema,
   StreamOpenParamsSchema,
@@ -28,14 +29,19 @@ import { DshAdapter } from './adapters/dsh-adapter.js';
 import { GenericAdapter } from './adapters/generic-adapter.js';
 import { snapshotProcessTree, type ProcessInfo } from './adapters/proc-tree.js';
 import type { AdapterPollResult } from './adapters/types.js';
-import { LocalHookServer, type HookEventCallbackPayload } from './hooks/hook-server.js';
+import {
+  LocalHookServer,
+  type HookEventCallbackPayload,
+  type ShellHookCallbackPayload,
+} from './hooks/hook-server.js';
+import { CommandTracker, readGitBranchFast } from './history/command-tracker.js';
 import {
   discoverListeningPorts,
   LocalProxyForwarder,
   type StreamMetaPayload,
 } from './preview/forwarder.js';
 import { PtyManager, type PtyFactory } from './pty/manager.js';
-import { TmuxDriver, type DiscoveredPane } from './tmux/driver.js';
+import { resolvePresetCommand, TmuxDriver, type DiscoveredPane } from './tmux/driver.js';
 import { listWorkspaceTree, readWorkspaceFile } from './workspace/file-service.js';
 import { getGitDiff, getGitStatus } from './workspace/git-service.js';
 
@@ -71,15 +77,32 @@ export interface NodeRuntimeOptions {
   readonly ptyFactory?: PtyFactory;
 }
 
+const RestoreRpcParamsSchema = z.object({
+  recordId: z.string().min(1),
+  name: z.string().min(1).max(64),
+  windowName: z.string().max(64).optional(),
+  cwd: z.string().min(1),
+  agentKind: z.enum(['claude', 'dsh', 'generic', 'daemon']).default('generic'),
+  command: z.string().max(1024).optional(),
+  shellOnly: z.boolean().default(false),
+  displayName: z.string().max(120).optional(),
+  groupName: z.string().max(120).optional(),
+  attachExistingSession: z.boolean().default(true),
+});
+
 interface TrackedSession {
   summary: SessionSummary;
   pane: DiscoveredPane;
   statusState: StatusState;
   extraItems: TimelineItem[];
   displayName: string | null;
+  groupName?: string;
+  recordId?: string;
   worktreePath?: string;
   allowedPorts: number[];
   lastSnippet?: string;
+  lastRunningCommand?: string;
+  lastOutputSnapshot?: string;
   usage: TokenUsage | null;
 }
 
@@ -92,6 +115,7 @@ export class NodeRuntime {
   private readonly claudeAdapter: ClaudeAdapter;
   private readonly dshAdapter: DshAdapter;
   private readonly genericAdapter: GenericAdapter;
+  private readonly commandTracker: CommandTracker;
   private readonly hookServer: LocalHookServer;
   private readonly pollIntervalMs: number;
   private readonly enableHookServer: boolean;
@@ -104,6 +128,7 @@ export class NodeRuntime {
   private proxyForwarder: LocalProxyForwarder | null = null;
   private pollTimer: NodeJS.Timeout | null = null;
   private activePoll: Promise<void> | null = null;
+  private hasEmittedInitialSnapshot = false;
   private stopped = false;
 
   public constructor(options: NodeRuntimeOptions) {
@@ -118,10 +143,12 @@ export class NodeRuntime {
     this.claudeAdapter = new ClaudeAdapter({ claudeDir: options.claudeDir });
     this.dshAdapter = new DshAdapter({ dshHome: options.dshHome });
     this.genericAdapter = new GenericAdapter(this.tmux);
+    this.commandTracker = new CommandTracker();
     this.pollIntervalMs = options.pollIntervalMs ?? 2000;
     this.enableHookServer = options.enableHookServer ?? true;
     this.hookServer = new LocalHookServer({
       onHook: (ev) => this.handleHookEvent(ev),
+      onShellHook: (ev) => this.handleShellHookEvent(ev),
     });
   }
 
@@ -178,9 +205,14 @@ export class NodeRuntime {
     await this.hookServer.stop();
   }
 
-  public getHookServerInfo(): { readonly url: string; readonly secret: string } {
+  public getHookServerInfo(): {
+    readonly url: string;
+    readonly shellUrl: string;
+    readonly secret: string;
+  } {
     return {
       url: this.hookServer.getHookUrl(),
+      shellUrl: this.hookServer.getShellHookUrl(),
       secret: this.hookServer.getSecret(),
     };
   }
@@ -225,38 +257,25 @@ export class NodeRuntime {
 
       case 'sessions.create': {
         const input = CreateSessionInputSchema.parse(params);
-        const hubSessionId = `sess_${crypto.randomBytes(6).toString('hex')}`;
-        const env: Record<string, string> = {
-          AGENT_HUB_URL: this.hubUrl,
-          AGENT_NODE_ID: this.nodeId,
-          AGENT_SESSION_ID: hubSessionId,
-        };
-        if (this.enableHookServer) {
-          env['AGENT_HUB_HOOK_URL'] = `${this.hookServer.getHookUrl()}?sessionId=${hubSessionId}`;
-          env['AGENT_HUB_HOOK_SECRET'] = this.hookServer.getSecret();
-        }
-        const created = await this.tmux.createSession(input, { env, hubSessionId });
-        await this.pollOnce(true);
-        const tracked = this.sessions.get(hubSessionId);
-        if (tracked) {
-          if (input.displayName) {
-            tracked.displayName = input.displayName;
-          }
-          if (created.worktreePath) {
-            tracked.worktreePath = created.worktreePath;
-          }
-          tracked.summary = {
-            ...tracked.summary,
-            displayName: tracked.displayName,
-            meta: {
-              ...tracked.summary.meta,
-              worktreePath: tracked.worktreePath,
-            },
-          };
-          this.sink?.emitEvent({ kind: 'session.updated', session: tracked.summary });
-          return tracked.summary;
-        }
-        return this.getSessions().find((s) => s.tmuxSessionId === created.tmuxSessionId) ?? null;
+        return this.createManagedWindow(input, { shellOnly: false });
+      }
+
+      case 'records.restore': {
+        const req = RestoreRpcParamsSchema.parse(params);
+        return this.createManagedWindow(
+          {
+            name: req.name,
+            windowName: req.windowName,
+            cwd: req.cwd,
+            agentKind: req.agentKind,
+            command: req.command,
+            displayName: req.displayName,
+            groupName: req.groupName,
+            recordId: req.recordId,
+            attachExistingSession: req.attachExistingSession,
+          },
+          { shellOnly: req.shellOnly },
+        );
       }
 
       case 'sessions.adopt': {
@@ -318,7 +337,11 @@ export class NodeRuntime {
       case 'sessions.kill': {
         const { sessionId } = z.object({ sessionId: z.string().min(1) }).parse(params);
         const tracked = this.requireSession(sessionId);
-        await this.tmux.killSession(tracked.pane.tmuxSessionId);
+        if (tracked.pane.windowId) {
+          await this.tmux.killWindow(tracked.pane.windowId);
+        } else {
+          await this.tmux.killSession(tracked.pane.tmuxSessionId);
+        }
         await this.pollOnce(true);
         return { killed: true };
       }
@@ -329,6 +352,26 @@ export class NodeRuntime {
           .parse(params);
         const tracked = this.requireSession(sessionId);
         await this.tmux.sendInput(tracked.pane.paneId, input.text, input.submit);
+        if (
+          input.submit &&
+          (tracked.summary.agentKind === 'generic' || tracked.summary.agentKind === 'daemon')
+        ) {
+          const singleLine = input.text.trim();
+          if (singleLine.length > 0 && !singleLine.includes('\n')) {
+            const redacted = redactSensitiveText(singleLine).slice(0, 1024);
+            this.sink?.emitEvent({
+              kind: 'command.recorded',
+              sessionId: tracked.summary.id,
+              recordId: tracked.recordId ?? tracked.pane.recordIdHint ?? undefined,
+              entry: {
+                command: redacted,
+                cwd: tracked.pane.cwd,
+                startedAt: Date.now(),
+                source: 'matrix',
+              },
+            });
+          }
+        }
         return { sent: true };
       }
 
@@ -409,6 +452,7 @@ export class NodeRuntime {
       this.ptyManager.attach({
         streamId,
         tmuxSessionId: params.tmuxSessionId,
+        tmuxWindowId: params.tmuxWindowId,
         cols: params.cols,
         rows: params.rows,
         onData: (chunk) => {
@@ -543,155 +587,216 @@ export class NodeRuntime {
       return;
     }
 
-      const byTmuxSession = new Map<string, DiscoveredPane>();
-      for (const pane of panes) {
-        if (!byTmuxSession.has(pane.tmuxSessionId)) {
-          byTmuxSession.set(pane.tmuxSessionId, pane);
-        }
+    const byTmuxWindow = new Map<string, DiscoveredPane>();
+    for (const pane of panes) {
+      const windowKey = pane.windowId ? `${pane.tmuxSessionId}:${pane.windowId}` : pane.tmuxSessionId;
+      const existing = byTmuxWindow.get(windowKey);
+      if (!existing || (pane.active && !existing.active)) {
+        byTmuxWindow.set(windowKey, pane);
+      }
+    }
+
+    const activeIds = new Set<string>();
+    const pidToSession = new Map<number, string>();
+    let snapshotChanged = !this.hasEmittedInitialSnapshot;
+
+    for (const pane of byTmuxWindow.values()) {
+      const sessionId =
+        pane.hubSessionIdHint ??
+        (pane.windowId
+          ? `${this.nodeId}:${pane.tmuxSessionId}:${pane.windowId}`
+          : `${this.nodeId}:${pane.tmuxSessionId}`);
+      activeIds.add(sessionId);
+
+      const descendants = procTree.getDescendants(pane.panePid);
+      for (const proc of descendants) {
+        pidToSession.set(proc.pid, sessionId);
       }
 
-      const activeIds = new Set<string>();
-      const pidToSession = new Map<number, string>();
-      let snapshotChanged = false;
-
-      for (const pane of byTmuxSession.values()) {
-        const sessionId = pane.hubSessionIdHint ?? `${this.nodeId}:${pane.tmuxSessionId}`;
-        activeIds.add(sessionId);
-
-        const descendants = procTree.getDescendants(pane.panePid);
-        for (const proc of descendants) {
-          pidToSession.set(proc.pid, sessionId);
-        }
-
-        let tracked = this.sessions.get(sessionId);
-        const now = Date.now();
-        if (!tracked) {
-          snapshotChanged = true;
-          tracked = {
-            pane,
-            statusState: createInitialStatusState(now),
-            extraItems: [],
+      let tracked = this.sessions.get(sessionId);
+      const now = Date.now();
+      if (!tracked) {
+        snapshotChanged = true;
+        tracked = {
+          pane,
+          statusState: createInitialStatusState(now),
+          extraItems: [],
+          displayName: null,
+          recordId: pane.recordIdHint ?? undefined,
+          allowedPorts: [],
+          usage: null,
+          summary: {
+            id: sessionId,
+            nodeId: this.nodeId,
+            tmuxName: pane.tmuxName,
+            tmuxSessionId: pane.tmuxSessionId,
             displayName: null,
-            allowedPorts: [],
+            managed: pane.managed,
+            agentKind: pane.agentKindHint ?? 'generic',
+            cwd: pane.cwd,
+            externalSessionId: null,
+            title: null,
+            status: 'idle',
+            needsAttention: false,
+            lastActivityAt: now,
             usage: null,
-            summary: {
-              id: sessionId,
-              nodeId: this.nodeId,
-              tmuxName: pane.tmuxName,
-              tmuxSessionId: pane.tmuxSessionId,
-              displayName: null,
-              managed: pane.managed,
-              agentKind: pane.agentKindHint ?? 'generic',
-              cwd: pane.cwd,
-              externalSessionId: null,
-              title: null,
-              status: 'idle',
-              needsAttention: false,
-              lastActivityAt: now,
-              usage: null,
-              meta: {
-                paneId: pane.paneId,
-                panePid: pane.panePid,
-                paneDead: pane.paneDead,
-                currentCommand: pane.currentCommand,
-              },
-              updatedAt: now,
+            meta: {
+              paneId: pane.paneId,
+              panePid: pane.panePid,
+              paneDead: pane.paneDead,
+              currentCommand: pane.currentCommand,
+              windowId: pane.windowId || undefined,
+              windowIndex: pane.windowIndex,
+              windowName: pane.windowName || pane.tmuxName,
+              paneTitle: pane.paneTitle || undefined,
+              recordId: pane.recordIdHint ?? undefined,
             },
-          };
-          this.sessions.set(sessionId, tracked);
-        } else {
-          tracked.pane = pane;
-        }
-
-        let pollRes: AdapterPollResult;
-        try {
-          pollRes = await this.pollPaneAdapters(sessionId, pane, descendants);
-        } catch (error: unknown) {
-          const msg = error instanceof Error ? error.message : String(error);
-          process.stderr.write(
-            `[agent-node:${this.nodeId}] poll error for pane ${pane.paneId}: ${msg}\n`,
-          );
-          continue;
-        }
-
-        let nextState = applyStatusSignal(tracked.statusState, {
-          type: 'session_presence',
-          alive: true,
-          paneDead: pane.paneDead,
-          ts: now,
-        });
-        for (const signal of pollRes.statusSignals) {
-          nextState = applyStatusSignal(nextState, signal);
-        }
-        tracked.statusState = nextState;
-
-        if (pollRes.usage) {
-          tracked.usage = pollRes.usage;
-        }
-        if (pollRes.lastSnippet) {
-          tracked.lastSnippet = pollRes.lastSnippet;
-        }
-
-        const nextKind: AgentKind = pane.agentKindHint ?? pollRes.agentKind;
-
-        const nextSummary: SessionSummary = {
-          ...tracked.summary,
-          tmuxName: pane.tmuxName,
-          displayName: tracked.displayName,
-          managed: pane.managed,
-          agentKind: nextKind,
-          cwd: pane.cwd,
-          externalSessionId: pollRes.externalSessionId ?? tracked.summary.externalSessionId,
-          title: pollRes.title ?? tracked.summary.title,
-          status: nextState.status,
-          needsAttention: nextState.needsAttention,
-          lastActivityAt:
-            pollRes.newItems.length > 0 || pollRes.statusSignals.length > 0
-              ? now
-              : tracked.summary.lastActivityAt,
-          usage: tracked.usage,
-          meta: {
-            ...tracked.summary.meta,
-            paneId: pane.paneId,
-            panePid: pane.panePid,
-            paneDead: pane.paneDead,
-            currentCommand: pane.currentCommand,
-            permissionMode: pollRes.permissionMode ?? tracked.summary.meta.permissionMode,
-            lastSnippet: tracked.lastSnippet,
-            worktreePath: tracked.worktreePath,
-            allowedPorts: tracked.allowedPorts.length > 0 ? tracked.allowedPorts : undefined,
+            updatedAt: now,
           },
-          updatedAt: now,
         };
-
-        const changed = hasSummaryChanged(tracked.summary, nextSummary);
-        tracked.summary = nextSummary;
-
-        if (pollRes.newItems.length > 0) {
-          this.sink?.emitEvent({
-            kind: 'timeline.append',
-            sessionId,
-            items: [...pollRes.newItems],
-          });
-        }
-
-        if (changed) {
-          this.sink?.emitEvent({ kind: 'session.updated', session: nextSummary });
+        this.sessions.set(sessionId, tracked);
+      } else {
+        tracked.pane = pane;
+        if (pane.recordIdHint) {
+          tracked.recordId = pane.recordIdHint;
         }
       }
 
-      for (const existingId of [...this.sessions.keys()]) {
-        if (!activeIds.has(existingId)) {
-          this.sessions.delete(existingId);
-          this.claudeAdapter.forget(existingId);
-          this.dshAdapter.forget(existingId);
-          this.genericAdapter.forget(existingId);
-          this.sink?.emitEvent({ kind: 'session.removed', sessionId: existingId });
-          snapshotChanged = true;
+      let pollRes: AdapterPollResult;
+      try {
+        pollRes = await this.pollPaneAdapters(sessionId, pane, descendants);
+      } catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : String(error);
+        process.stderr.write(
+          `[agent-node:${this.nodeId}] poll error for pane ${pane.paneId}: ${msg}\n`,
+        );
+        continue;
+      }
+
+      const cmdObserved = this.commandTracker.observeProcessTree(
+        sessionId,
+        pane.panePid,
+        pane.cwd,
+        descendants,
+        now,
+      );
+      if (cmdObserved.runningCommand) {
+        tracked.lastRunningCommand = cmdObserved.runningCommand;
+      }
+      if (cmdObserved.newCommand) {
+        this.sink?.emitEvent({
+          kind: 'command.recorded',
+          sessionId,
+          recordId: tracked.recordId ?? pane.recordIdHint ?? undefined,
+          entry: cmdObserved.newCommand,
+        });
+      }
+
+      if (this.commandTracker.shouldCaptureSnapshot(sessionId, now)) {
+        try {
+          const rawCapture = await this.tmux.capturePane(pane.paneId, 25);
+          const cleaned = this.commandTracker.recordSnapshot(sessionId, rawCapture, now);
+          if (cleaned) {
+            tracked.lastOutputSnapshot = cleaned;
+          }
+        } catch {
+          // Non-fatal: pane may have just closed
         }
       }
+
+      const gitBranch = readGitBranchFast(pane.cwd) ?? undefined;
+
+      let nextState = applyStatusSignal(tracked.statusState, {
+        type: 'session_presence',
+        alive: true,
+        paneDead: pane.paneDead,
+        ts: now,
+      });
+      for (const signal of pollRes.statusSignals) {
+        nextState = applyStatusSignal(nextState, signal);
+      }
+      tracked.statusState = nextState;
+
+      if (pollRes.usage) {
+        tracked.usage = pollRes.usage;
+      }
+      if (pollRes.lastSnippet) {
+        tracked.lastSnippet = pollRes.lastSnippet;
+      }
+
+      const nextKind: AgentKind = pane.agentKindHint ?? pollRes.agentKind;
+
+      const nextSummary: SessionSummary = {
+        ...tracked.summary,
+        tmuxName: pane.tmuxName,
+        displayName: tracked.displayName,
+        managed: pane.managed,
+        agentKind: nextKind,
+        cwd: pane.cwd,
+        externalSessionId: pollRes.externalSessionId ?? tracked.summary.externalSessionId,
+        title: pollRes.title ?? tracked.summary.title,
+        status: nextState.status,
+        needsAttention: nextState.needsAttention,
+        lastActivityAt:
+          pollRes.newItems.length > 0 || pollRes.statusSignals.length > 0
+            ? now
+            : tracked.summary.lastActivityAt,
+        usage: tracked.usage,
+        meta: {
+          ...tracked.summary.meta,
+          paneId: pane.paneId,
+          panePid: pane.panePid,
+          paneDead: pane.paneDead,
+          currentCommand: pane.currentCommand,
+          windowId: pane.windowId || undefined,
+          windowIndex: pane.windowIndex,
+          windowName: pane.windowName || pane.tmuxName,
+          paneTitle: pane.paneTitle || undefined,
+          recordId: tracked.recordId ?? pane.recordIdHint ?? tracked.summary.meta.recordId,
+          groupName: tracked.groupName ?? tracked.summary.meta.groupName,
+          gitBranch: gitBranch ?? tracked.summary.meta.gitBranch,
+          permissionMode: pollRes.permissionMode ?? tracked.summary.meta.permissionMode,
+          agentProfile: pollRes.agentProfile ?? tracked.summary.meta.agentProfile,
+          agentArgs: pollRes.agentArgs ? [...pollRes.agentArgs] : tracked.summary.meta.agentArgs,
+          lastRunningCommand: tracked.lastRunningCommand ?? tracked.summary.meta.lastRunningCommand,
+          lastOutputSnapshot: tracked.lastOutputSnapshot ?? tracked.summary.meta.lastOutputSnapshot,
+          lastSnippet: tracked.lastSnippet,
+          worktreePath: tracked.worktreePath,
+          allowedPorts: tracked.allowedPorts.length > 0 ? tracked.allowedPorts : undefined,
+        },
+        updatedAt: now,
+      };
+
+      const changed = hasSummaryChanged(tracked.summary, nextSummary);
+      tracked.summary = nextSummary;
+
+      if (pollRes.newItems.length > 0) {
+        this.sink?.emitEvent({
+          kind: 'timeline.append',
+          sessionId,
+          items: [...pollRes.newItems],
+        });
+      }
+
+      if (changed) {
+        this.sink?.emitEvent({ kind: 'session.updated', session: nextSummary });
+      }
+    }
+
+    for (const existingId of [...this.sessions.keys()]) {
+      if (!activeIds.has(existingId)) {
+        this.sessions.delete(existingId);
+        this.claudeAdapter.forget(existingId);
+        this.dshAdapter.forget(existingId);
+        this.genericAdapter.forget(existingId);
+        this.commandTracker.forget(existingId);
+        this.sink?.emitEvent({ kind: 'session.removed', sessionId: existingId });
+        snapshotChanged = true;
+      }
+    }
 
     if (snapshotChanged && !this.stopped) {
+      this.hasEmittedInitialSnapshot = true;
       this.sink?.emitEvent({ kind: 'sessions.snapshot', sessions: this.getSessions() });
     }
 
@@ -703,6 +808,89 @@ export class NodeRuntime {
         process.stderr.write(`[agent-node:${this.nodeId}] port discovery failed: ${msg}\n`);
       }
     }
+  }
+
+  private async createManagedWindow(
+    input: z.infer<typeof CreateSessionInputSchema>,
+    options: { readonly shellOnly: boolean },
+  ): Promise<SessionSummary | null> {
+    const hubSessionId = `sess_${crypto.randomBytes(6).toString('hex')}`;
+    const env: Record<string, string> = {
+      AGENT_HUB_URL: this.hubUrl,
+      AGENT_NODE_ID: this.nodeId,
+      AGENT_SESSION_ID: hubSessionId,
+    };
+    if (input.recordId) {
+      env['AGENT_RECORD_ID'] = input.recordId;
+    }
+    if (this.enableHookServer) {
+      env['AGENT_HUB_HOOK_URL'] = `${this.hookServer.getHookUrl()}?sessionId=${hubSessionId}`;
+      env['AGENT_HUB_SHELL_HOOK_URL'] = `${this.hookServer.getShellHookUrl()}?sessionId=${hubSessionId}${
+        input.recordId ? `&recordId=${encodeURIComponent(input.recordId)}` : ''
+      }`;
+      env['AGENT_HUB_HOOK_SECRET'] = this.hookServer.getSecret();
+    }
+
+    const created = await this.tmux.createOrAttachWindow(input, {
+      env,
+      hubSessionId,
+      recordId: input.recordId,
+      shellOnly: options.shellOnly,
+    });
+    await this.pollOnce(true);
+
+    const tracked = this.sessions.get(hubSessionId);
+    const launchCmd = options.shellOnly ? null : resolvePresetCommand(input.agentKind, input.command);
+
+    if (tracked) {
+      if (input.displayName) {
+        tracked.displayName = input.displayName;
+      }
+      if (input.groupName) {
+        tracked.groupName = input.groupName;
+      }
+      if (input.recordId) {
+        tracked.recordId = input.recordId;
+      }
+      if (created.worktreePath) {
+        tracked.worktreePath = created.worktreePath;
+      }
+      if (launchCmd) {
+        tracked.lastRunningCommand = redactSensitiveText(launchCmd).slice(0, 1024);
+      }
+      tracked.summary = {
+        ...tracked.summary,
+        displayName: tracked.displayName,
+        meta: {
+          ...tracked.summary.meta,
+          recordId: tracked.recordId ?? tracked.summary.meta.recordId,
+          groupName: tracked.groupName ?? tracked.summary.meta.groupName,
+          worktreePath: tracked.worktreePath,
+          lastRunningCommand: tracked.lastRunningCommand ?? tracked.summary.meta.lastRunningCommand,
+        },
+      };
+      this.sink?.emitEvent({ kind: 'session.updated', session: tracked.summary });
+      if (launchCmd) {
+        this.sink?.emitEvent({
+          kind: 'command.recorded',
+          sessionId: tracked.summary.id,
+          recordId: tracked.recordId,
+          entry: {
+            command: redactSensitiveText(launchCmd).slice(0, 1024),
+            cwd: created.cwd,
+            startedAt: Date.now(),
+            source: 'matrix',
+          },
+        });
+      }
+      return tracked.summary;
+    }
+
+    return (
+      this.getSessions().find(
+        (s) => s.tmuxSessionId === created.tmuxSessionId && s.meta.windowId === created.windowId,
+      ) ?? null
+    );
   }
 
   private async pollPaneAdapters(
@@ -823,6 +1011,57 @@ export class NodeRuntime {
     this.sink?.emitEvent({ kind: 'session.updated', session: tracked.summary });
   }
 
+  private handleShellHookEvent(ev: ShellHookCallbackPayload): void {
+    const tracked = this.findSessionForShellHook(ev);
+    if (!tracked) {
+      return;
+    }
+    const redacted = redactSensitiveText(ev.command).trim().slice(0, 1024);
+    if (!redacted) {
+      return;
+    }
+    tracked.lastRunningCommand = redacted;
+    this.sink?.emitEvent({
+      kind: 'command.recorded',
+      sessionId: tracked.summary.id,
+      recordId: ev.recordId ?? tracked.recordId ?? tracked.pane.recordIdHint ?? undefined,
+      entry: {
+        command: redacted,
+        cwd: ev.cwd ?? tracked.pane.cwd,
+        startedAt: ev.ts,
+        source: 'shell_hook',
+      },
+    });
+  }
+
+  private findSessionForShellHook(ev: ShellHookCallbackPayload): TrackedSession | null {
+    if (ev.hubSessionId && this.sessions.has(ev.hubSessionId)) {
+      return this.sessions.get(ev.hubSessionId) ?? null;
+    }
+    if (ev.recordId) {
+      for (const s of this.sessions.values()) {
+        if (s.recordId === ev.recordId || s.pane.recordIdHint === ev.recordId) {
+          return s;
+        }
+      }
+    }
+    if (ev.paneId) {
+      for (const s of this.sessions.values()) {
+        if (s.pane.paneId === ev.paneId) {
+          return s;
+        }
+      }
+    }
+    if (ev.cwd) {
+      for (const s of this.sessions.values()) {
+        if (s.pane.cwd === ev.cwd) {
+          return s;
+        }
+      }
+    }
+    return null;
+  }
+
   private findSessionForHook(ev: HookEventCallbackPayload): TrackedSession | null {
     if (ev.hubSessionId && this.sessions.has(ev.hubSessionId)) {
       return this.sessions.get(ev.hubSessionId) ?? null;
@@ -913,6 +1152,14 @@ function hasSummaryChanged(a: SessionSummary, b: SessionSummary): boolean {
     a.agentKind !== b.agentKind ||
     a.cwd !== b.cwd ||
     a.meta.lastSnippet !== b.meta.lastSnippet ||
+    a.meta.windowId !== b.meta.windowId ||
+    a.meta.windowName !== b.meta.windowName ||
+    a.meta.gitBranch !== b.meta.gitBranch ||
+    a.meta.lastRunningCommand !== b.meta.lastRunningCommand ||
+    a.meta.lastOutputSnapshot !== b.meta.lastOutputSnapshot ||
+    a.meta.agentProfile !== b.meta.agentProfile ||
+    a.meta.recordId !== b.meta.recordId ||
+    a.meta.groupName !== b.meta.groupName ||
     a.externalSessionId !== b.externalSessionId
   );
 }

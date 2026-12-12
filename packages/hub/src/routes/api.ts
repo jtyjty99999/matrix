@@ -10,6 +10,7 @@ import {
 } from '@agent-hub/shared';
 import type { HubDatabase } from '../db/database.js';
 import type { NodeRegistry } from '../nodes/registry.js';
+import type { TerminalLedgerService } from '../records/ledger.js';
 import {
   SESSION_COOKIE_NAME,
   type AuthenticatedContext,
@@ -21,6 +22,7 @@ export interface ApiRoutesDeps {
   readonly db: HubDatabase;
   readonly auth: AuthService;
   readonly registry: NodeRegistry;
+  readonly ledger?: TerminalLedgerService;
   readonly secureCookies: boolean;
   readonly loginRateLimitMax?: number;
   readonly getListenInfo?: () => { readonly host: string; readonly port: number };
@@ -259,7 +261,12 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRoutesDeps): vo
     const conn = registry.getConnection(nodeId);
     const session = await conn.callRpc<SessionSummary | null>('sessions.create', input);
     if (session) {
-      db.upsertSession(session);
+      const withGroup: SessionSummary = input.groupName
+        ? { ...session, meta: { ...session.meta, groupName: input.groupName } }
+        : session;
+      const synced = deps.ledger ? deps.ledger.syncFromSessionUpdated(withGroup) : withGroup;
+      db.upsertSession(synced);
+      return sendOk(reply, synced, 201);
     }
     return sendOk(reply, session, 201);
   });
@@ -271,7 +278,9 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRoutesDeps): vo
     const conn = registry.getConnection(nodeId);
     const session = await conn.callRpc<SessionSummary | null>('sessions.adopt', body);
     if (session) {
-      db.upsertSession(session);
+      const synced = deps.ledger ? deps.ledger.syncFromSessionUpdated(session) : session;
+      db.upsertSession(synced);
+      return sendOk(reply, synced);
     }
     return sendOk(reply, session);
   });
@@ -289,8 +298,13 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRoutesDeps): vo
       sessionId: id,
       patch,
     });
-    db.upsertSession(updated);
-    return sendOk(reply, updated);
+    const synced = deps.ledger
+      ? deps.ledger.syncFromSessionUpdated(updated, Date.now(), {
+          preferIncomingDisplayName: patch.displayName !== undefined,
+        })
+      : updated;
+    db.upsertSession(synced);
+    return sendOk(reply, synced);
   });
 
   app.delete('/api/sessions/:id', async (req, reply) => {
@@ -300,9 +314,19 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRoutesDeps): vo
     if (!existing) {
       throw new AppError('NOT_FOUND', `Session ${id} not found`);
     }
-    const conn = registry.getConnection(existing.nodeId);
-    await conn.callRpc('sessions.kill', { sessionId: id });
+    try {
+      const conn = registry.getConnection(existing.nodeId);
+      await conn.callRpc('sessions.kill', { sessionId: id });
+    } catch (err) {
+      // Allow cleaning up stale ghost sessions whose tmux window or node already vanished
+      const isGone =
+        err instanceof AppError && (err.code === 'NOT_FOUND' || err.code === 'NODE_OFFLINE');
+      if (!isGone && existing.status !== 'offline') {
+        throw err;
+      }
+    }
     db.deleteSession(id);
+    deps.ledger?.markSessionRemoved(existing.nodeId, id);
     return sendOk(reply, { killed: true });
   });
 

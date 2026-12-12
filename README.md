@@ -26,7 +26,63 @@ Modern coding agents are no longer disposable one-shot prompts — they are **24
 - **`tmux`-First Durable Runtime (`attach`, not `resume`)**: Every session lives inside a real `tmux` session on its host machine. Close your browser, switch from laptop to phone, or restart the Hub — your agents never die. Existing `tmux` sessions can be adopted in one click, and you can `tmux attach` from any local terminal or VS Code at any time.
 - **Structured Chat Console + Real Terminal**: Read clean Markdown responses, collapsible reasoning/thinking blocks, paired tool calls, and inline **Approve / Deny / Stop** prompts projected directly from native CLI logs (**Claude Code** JSONL + HTTP Hooks, **DeepSeek Harness `dsh`** concatenated `.jsonl.zstd` with torn-frame recovery) — or jump straight into an interactive `xterm.js` PTY terminal with a mobile quick-key strip.
 - **Built-in Code Review & Live Web Preview**: Inspect workspace Git diffs and send line/file feedback directly back to the agent (**"Comment → Send to Chat"**), browse files through a `realpathSync`-sandboxed explorer, and interact with dev servers running on remote worker machines via the authenticated **Live Web Preview Proxy** (`/preview/:nodeId/:port/*`, supporting HTTP & WebSocket HMR).
+- **Mobile QR Code One-Tap Access**: Click **Phone QR** in the top bar to generate an offline SVG QR code with automatic LAN / Tailscale / public HTTPS URL detection and a single-use 120-second hash-fragment quick-login token — jump straight into the active session from your phone without typing passwords.
 - **Zero-Inbound-Port Multi-Machine Mesh**: Remote worker machines run `agent-node` and dial **outbound** over TLS WebSocket (`wss://.../ws/node`) to your central Hub. Works identically over localhost, LAN, Tailscale, Cloudflare Tunnel, or public HTTPS behind Caddy.
+
+---
+
+## Product Screenshots
+
+### Multi-Machine Employee Roster & Structured Chat Console
+Monitor all `tmux` agents across Mac / Linux machines, surface approval prompts in the **Needs Attention** bar, inspect collapsible reasoning & tool calls, and approve/deny in one click:
+
+![Matrix Employee Roster and Structured Chat Console](./docs/images/workspace-chat.png)
+
+### Interactive Web Terminal (`xterm.js`) & Git Diff Review Loop
+<table>
+  <tr>
+    <td width="50%">
+      <img src="./docs/images/workspace-terminal.png" alt="Interactive xterm.js Web Terminal attached to tmux" />
+      <p align="center"><sub><strong>Web Terminal</strong> — direct <code>tmux attach-session</code> PTY with mobile quick-key strip</sub></p>
+    </td>
+    <td width="50%">
+      <img src="./docs/images/workspace-diff.png" alt="Git Diff Review and Send to Chat" />
+      <p align="center"><sub><strong>Review &amp; Files</strong> — unified Git Diff with one-click <em>Comment → Send to Chat</em></sub></p>
+    </td>
+  </tr>
+</table>
+
+### Scan-to-Phone Mobile Access & Responsive Mobile PWA
+<table>
+  <tr>
+    <td width="54%">
+      <img src="./docs/images/mobile-qr-access.png" alt="Mobile QR Code Access modal with LAN and Tailscale URLs" />
+      <p align="center"><sub><strong>Phone QR</strong> — auto-discovered LAN / Tailscale / HTTPS URLs + 120s single-use login</sub></p>
+    </td>
+    <td width="23%">
+      <img src="./docs/images/mobile-roster.png" alt="Mobile Employee Roster view" />
+      <p align="center"><sub><strong>Mobile Roster</strong></sub></p>
+    </td>
+    <td width="23%">
+      <img src="./docs/images/mobile-chat.png" alt="Mobile Chat Workspace with Approve/Deny controls" />
+      <p align="center"><sub><strong>Mobile Chat</strong></sub></p>
+    </td>
+  </tr>
+</table>
+
+### Bilingual UI (EN / 简体中文) & 4 Color Themes
+<table>
+  <tr>
+    <td width="50%">
+      <img src="./docs/images/theme-matrix-zh.png" alt="Simplified Chinese UI with Matrix Emerald theme" />
+      <p align="center"><sub><strong>Matrix Emerald · 简体中文</strong></sub></p>
+    </td>
+    <td width="50%">
+      <img src="./docs/images/theme-daylight.png" alt="Daylight light theme" />
+      <p align="center"><sub><strong>Daylight · English</strong></sub></p>
+    </td>
+  </tr>
+</table>
 
 ---
 

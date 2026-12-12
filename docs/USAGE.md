@@ -239,23 +239,79 @@ For any arbitrary shell, test runner, or daemon, Matrix captures recent pane out
 - Use the top-right switcher (available on the Login page, workspace header, and mobile roster header) to toggle between **English (`EN`)** and **简体中文 (`中文`)** at any time.
 - Choose from 4 built-in color themes — **Midnight Sky**, **Matrix Emerald**, **Nebula Violet**, and **Daylight** — which immediately update both the UI and the live `xterm.js` terminal palette without detaching `tmux`. Preferences persist in `localStorage`.
 
+<table>
+  <tr>
+    <td width="50%">
+      <img src="./images/theme-matrix-zh.png" alt="Matrix Emerald theme in Simplified Chinese" />
+      <p align="center"><sub>Matrix Emerald · 简体中文</sub></p>
+    </td>
+    <td width="50%">
+      <img src="./images/theme-daylight.png" alt="Daylight light theme in English" />
+      <p align="center"><sub>Daylight · English</sub></p>
+    </td>
+  </tr>
+</table>
+
 ### Chat Console
 - Send single-line or multiline prompts safely (multiline prompts use tmux bracketed paste via `load-buffer` + `paste-buffer -p` so newlines are preserved instead of prematurely submitting).
-- Use the inline **Approve / Deny** banner whenever an agent pauses for permission, or hit **Interrupt** (`Ctrl+C`) to stop a runaway turn.
+- Use the inline **Approve / Deny** banner whenever an agent pauses for permission, or hit **Stop** (`Ctrl+C`) to interrupt a runaway turn.
+
+![Structured Chat Console](./images/workspace-chat.png)
 
 ### Web Terminal
 - Full `xterm.js` PTY attached directly to `tmux attach-session`.
 - Closing the browser tab or reloading detaches only the browser PTY — the `tmux` session keeps running.
 - Mobile-friendly quick-key bar provides one-tap `Ctrl+C`, `Esc`, `Tab`, `↑`, `↓`, `Enter`, `y`, and `n`.
 
+![Interactive xterm.js Web Terminal](./images/workspace-terminal.png)
+
 ### Review & Files
 1. **Changed Files (Git Diff)**: Automatically refreshes when you open the tab. Inspect staged, unstaged, or untracked diffs, type feedback in the review box, and click **Send to Chat** to prefill a structured file-scoped prompt directly into the Chat Console.
 2. **File Explorer**: Browse directories and preview source code, Markdown, images, or sandboxed files inside the session `cwd`. Path traversal (`../`) and symlinks escaping `cwd` are strictly rejected by `realpathSync`.
 3. **Live Preview**: Lists localhost TCP ports discovered on the target Node (or lets you explicitly allow a port in `1024..65535`) and renders the app inside an embedded iframe via `/preview/:nodeId/:port/` (including WebSocket HMR for Vite/Next.js dev servers).
 
+![Git Diff Review and Send to Chat](./images/workspace-diff.png)
+
 ---
 
-## 8. Connecting Remote Machines
+## 8. Mobile QR Code Access
+
+You can open Matrix on your phone in seconds without typing URLs or passwords:
+
+1. **Make sure the Hub is reachable from your phone**:
+   - **Same Wi-Fi / LAN or Tailscale**: start the Hub listening on `0.0.0.0`:
+     ```bash
+     node packages/cli/dist/index.js hub start --host 0.0.0.0 --port 7777
+     ```
+   - **Public HTTPS (Caddy / Cloudflare Tunnel / Tailscale Funnel)**: keep `--host 127.0.0.1` and open Matrix through your HTTPS domain (or paste your public domain into **Custom / Public HTTPS URL** inside the QR modal).
+2. Click **Phone QR** in the top bar of the desktop Web UI.
+3. Choose between two modes:
+   - **One-Tap Login** *(default)*: mints a single-use **120-second** login token encoded in the URL hash fragment (`/#mobile_token=...&session=...`). Scanning signs your phone into an `HttpOnly; SameSite=Strict` session cookie and immediately scrubs the hash from browser history. Because hash fragments are never sent to HTTP servers or reverse proxies, the token never lands in access logs.
+   - **URL Only**: encodes only the Hub URL (and optional session deep link) so the phone uses standard password sign-in.
+4. *(Optional)* Keep **Jump directly to current session** checked to open the active agent conversation immediately on your phone.
+
+<table>
+  <tr>
+    <td width="54%">
+      <img src="./images/mobile-qr-access.png" alt="Mobile QR Code Access modal" />
+      <p align="center"><sub>Desktop <strong>Phone QR</strong> modal with LAN / Tailscale / HTTPS selector</sub></p>
+    </td>
+    <td width="23%">
+      <img src="./images/mobile-roster.png" alt="Mobile Roster view" />
+      <p align="center"><sub>Mobile Roster</sub></p>
+    </td>
+    <td width="23%">
+      <img src="./images/mobile-chat.png" alt="Mobile Chat Console view" />
+      <p align="center"><sub>Mobile Chat &amp; Approval</sub></p>
+    </td>
+  </tr>
+</table>
+
+> **Loopback warning**: If the Hub was started with `--host 127.0.0.1` and you are not behind a reverse proxy, the modal detects this automatically and displays a one-click copyable `--host 0.0.0.0` restart command.
+
+---
+
+## 9. Connecting Remote Machines
 
 1. On the Hub (via Web UI **Nodes** modal or CLI):
    ```bash

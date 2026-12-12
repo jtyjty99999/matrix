@@ -239,23 +239,79 @@ Matrix 自动关联 `dsh` 进程与 `$DSH_HOME/sessions/--<projectKey(cwd)>--/<s
 - 在登录页右上角、工作区顶栏或移动端左侧看板顶栏，可随时一键切换 **简体中文（`中文`）** 与 **English（`EN`）**。
 - 内置 4 套配色主题：**极夜蓝（Midnight Sky）**、**矩阵绿（Matrix Emerald）**、**星云紫（Nebula Violet）**、**清爽白（Daylight）**，切换时页面与 `xterm.js` 实时终端配色会同步更新（无需断连 `tmux`），并自动持久化到浏览器 `localStorage`。
 
+<table>
+  <tr>
+    <td width="50%">
+      <img src="./images/theme-matrix-zh.png" alt="矩阵绿主题与简体中文界面" />
+      <p align="center"><sub>矩阵绿（Matrix Emerald）· 简体中文</sub></p>
+    </td>
+    <td width="50%">
+      <img src="./images/theme-daylight.png" alt="清爽白主题" />
+      <p align="center"><sub>清爽白（Daylight）· English</sub></p>
+    </td>
+  </tr>
+</table>
+
 ### Chat Console（结构化对话）
 - 安全发送单行或多行提示词（多行文本自动使用 `tmux load-buffer` + `paste-buffer -p` 括号粘贴模式，保留换行且不会误触发提前提交）。
-- 当 Agent 等待权限确认时，顶部弹出内联 **Approve / Deny** 审批条；如需紧急终止当前回合，点击 **Interrupt**（发送 `Ctrl+C`）。
+- 当 Agent 等待权限确认时，顶部弹出内联 **批准 / 拒绝** 审批条；如需紧急终止当前回合，点击 **中断**（发送 `Ctrl+C`）。
+
+![结构化对话控制台](./images/workspace-chat.png)
 
 ### Web Terminal（实时终端）
 - 基于 `@xterm/xterm` 直连 `tmux attach-session` 的真实 PTY 终端。
 - 关闭浏览器标签页或刷新页面仅断开浏览器的 attach 客户端，`tmux` 内的 Agent 持续运行。
 - 手机端底部提供一键快捷条：`Ctrl+C`、`Esc`、`Tab`、`↑`、`↓`、`Enter`、`y`、`n`。
 
+![xterm.js 实时 Web 终端](./images/workspace-terminal.png)
+
 ### Review & Files（评审、文件与实时预览）
-1. **Changed Files（Git Diff）**：切入 Review 标签时自动刷新变更列表。可查看暂存、未暂存与未跟踪文件的统一 Diff，填写审查意见后点击 **Send to Chat**，自动携带文件路径上下文回填到对话输入框。
+1. **Changed Files（Git Diff）**：切入 Review 标签时自动刷新变更列表。可查看暂存、未暂存与未跟踪文件的统一 Diff，填写审查意见后点击 **发送到对话（Send to Chat）**，自动携带文件路径上下文回填到对话输入框。
 2. **File Explorer（文件浏览器）**：在会话 `cwd` 内浏览目录并预览源码、Markdown、图片或沙箱隔离文件；`realpathSync` 强制拦截 `../` 路径穿越与逃出 `cwd` 的符号链接。
 3. **Live Preview（实时 Web 预览）**：自动发现目标工作机上监听中的 localhost TCP 端口（也支持手动放行 `1024..65535` 端口），通过 `/preview/:nodeId/:port/` 嵌入预览远程开发服务器（原生支持 Vite / Next.js WebSocket HMR）。
 
+![Git Diff 代码评审与一键回传对话](./images/workspace-diff.png)
+
 ---
 
-## 8. 接入远程工作机
+## 8. 手机扫码访问（Mobile QR Access）
+
+无需在手机上手动输入地址或密码，扫码即可接管正在运行的 Agent：
+
+1. **确保手机可以访问 Hub 网络地址**：
+   - **同一 Wi-Fi 局域网 / Tailscale**：以 `--host 0.0.0.0` 启动 Hub：
+     ```bash
+     node packages/cli/dist/index.js hub start --host 0.0.0.0 --port 7777
+     ```
+   - **公网 HTTPS（Caddy / Cloudflare Tunnel / Tailscale Funnel）**：保持 `--host 127.0.0.1`，通过你的 HTTPS 域名访问桌面端（或在扫码弹窗的 **自定义 / 公网 HTTPS 地址** 中填入域名，系统会自动记忆）。
+2. 在桌面端顶栏点击 **手机扫码（Phone QR）**。
+3. 按需切换两种扫码模式：
+   - **一键免密登录** *（默认）*：签发一个 **120 秒一次性有效** 的登录令牌并放在 URL Hash 中（`/#mobile_token=...&session=...`）。手机打开后自动兑换 `HttpOnly; SameSite=Strict` 会话 Cookie，并立刻清除浏览器地址栏与历史记录中的 Hash；由于 URL Hash 不会发往服务器或反代，令牌绝不会写入服务端访问日志。
+   - **仅打开地址**：仅编码 Hub 访问地址（可选附带当前会话跳转），手机端使用常规账号密码登录。
+4. *（可选）* 勾选 **直达当前会话**，扫码后手机会直接进入你桌面正在查看的那个 Agent 对话。
+
+<table>
+  <tr>
+    <td width="54%">
+      <img src="./images/mobile-qr-access.png" alt="桌面端手机扫码弹窗" />
+      <p align="center"><sub>桌面端 <strong>手机扫码</strong> 弹窗（自动识别局域网 / Tailscale / 公网地址）</sub></p>
+    </td>
+    <td width="23%">
+      <img src="./images/mobile-roster.png" alt="手机端员工看板" />
+      <p align="center"><sub>手机端员工看板</sub></p>
+    </td>
+    <td width="23%">
+      <img src="./images/mobile-chat.png" alt="手机端对话与一键审批" />
+      <p align="center"><sub>手机端对话与审批</sub></p>
+    </td>
+  </tr>
+</table>
+
+> **本地回环提示**：若 Hub 启动时仅监听 `127.0.0.1` 且未配置公网反代域名，弹窗会自动检测并给出提示及一键复制的 `--host 0.0.0.0` 重启命令。
+
+---
+
+## 9. 接入远程工作机
 
 1. 在 Hub 侧（Web UI **Nodes** 弹窗或命令行）生成配对凭据：
    ```bash

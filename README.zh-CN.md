@@ -26,7 +26,63 @@
 - **`tmux` 优先持久底座（`attach` 而非 `resume`）**：每个会话都运行在宿主机原生 `tmux` 中。关闭网页、切换手机/电脑，甚至重启 Hub，Agent 进程都不会中断；一键接管已有 `tmux` 会话，随时支持在本地终端或 VS Code 中 `tmux attach`。
 - **结构化 Chat 控制台 + 真实 Web 终端**：直接增量解析 CLI 原生日志（**Claude Code** JSONL + 本地 HTTP Hooks、**DeepSeek Harness `dsh`** 拼接 `.jsonl.zstd` 及撕裂帧恢复），清晰呈现 Markdown 回复、可折叠思考过程、成对工具调用与一键 **Approve / Deny / Stop**；需要底层介入时，一键切到真实 `xterm.js` PTY 终端（附带手机端快捷按键条）。
 - **内置代码评审与远程 Live Web 预览**：在网页端直接查看工作区 Git Diff，输入审查意见后一键「**Comment → Send to Chat**」回传给 Agent；通过 `realpathSync` 路径沙箱安全浏览工作区文件；并通过带鉴权的 **Live Web Preview Proxy**（`/preview/:nodeId/:port/*`，支持 HTTP 与 WebSocket HMR）直接预览远程工作机上的开发服务。
+- **手机扫码一键访问（Phone QR）**：点击顶栏 **手机扫码** 即可离线生成 SVG 二维码，自动探测本机局域网 Wi-Fi / Tailscale / 公网 HTTPS 地址，并签发 120 秒一次性 URL Hash 免密登录令牌，手机扫码直达当前会话。
 - **零入站端口的多机互联**：远程工作机运行轻量 `agent-node` 并**主动出站**发起 TLS WebSocket（`wss://.../ws/node`）连接中心 Hub，天然穿透 NAT 与防火墙，无缝适配本机、局域网、Tailscale、Cloudflare Tunnel 或 Caddy 公网 HTTPS。
+
+---
+
+## 产品界面预览
+
+### 多机员工看板 & 结构化对话控制台
+统一纳管 Mac / Linux 多台机器上的 `tmux` Agent，顶部聚合 **待处理提醒**，支持折叠查看思考过程与工具调用，一键 **批准 / 拒绝**：
+
+![Matrix 中文界面与矩阵绿主题](./docs/images/theme-matrix-zh.png)
+
+### 实时 Web 终端（`xterm.js`） & Git Diff 代码评审闭环
+<table>
+  <tr>
+    <td width="50%">
+      <img src="./docs/images/workspace-terminal.png" alt="实时 xterm.js Web 终端直连 tmux" />
+      <p align="center"><sub><strong>Web Terminal</strong> — 直连 <code>tmux attach-session</code> 的真实 PTY 终端与快捷按键条</sub></p>
+    </td>
+    <td width="50%">
+      <img src="./docs/images/workspace-diff.png" alt="Git Diff 评审并一键回传对话" />
+      <p align="center"><sub><strong>评审与文件</strong> — 统一 Git Diff 视图，支持「填写意见 → 一键发送到对话」</sub></p>
+    </td>
+  </tr>
+</table>
+
+### 手机扫码一键访问 & 移动端响应式 PWA
+<table>
+  <tr>
+    <td width="54%">
+      <img src="./docs/images/mobile-qr-access.png" alt="手机扫码访问弹窗（支持局域网、Tailscale 与公网地址）" />
+      <p align="center"><sub><strong>手机扫码</strong> — 自动识别局域网 / Tailscale / HTTPS 地址 + 120s 一次性免密登录</sub></p>
+    </td>
+    <td width="23%">
+      <img src="./docs/images/mobile-roster.png" alt="手机端员工看板" />
+      <p align="center"><sub><strong>手机端员工看板</strong></sub></p>
+    </td>
+    <td width="23%">
+      <img src="./docs/images/mobile-chat.png" alt="手机端对话与一键审批界面" />
+      <p align="center"><sub><strong>手机端对话与审批</strong></sub></p>
+    </td>
+  </tr>
+</table>
+
+### 中英文即时切换 & 4 套内置配色主题
+<table>
+  <tr>
+    <td width="50%">
+      <img src="./docs/images/workspace-chat.png" alt="极夜蓝主题（英文界面）" />
+      <p align="center"><sub><strong>极夜蓝（Midnight Sky）· English</strong></sub></p>
+    </td>
+    <td width="50%">
+      <img src="./docs/images/theme-daylight.png" alt="清爽白主题" />
+      <p align="center"><sub><strong>清爽白（Daylight）</strong></sub></p>
+    </td>
+  </tr>
+</table>
 
 ---
 

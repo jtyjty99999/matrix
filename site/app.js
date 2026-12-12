@@ -11,17 +11,35 @@
       'hero.title2': 'coding-agent fleet',
       'hero.title3': 'across every machine.',
       'hero.sub':
-        'Matrix is a unified, tmux-first multi-machine session manager for Claude Code, DeepSeek Harness (dsh), generic CLIs, and daemons — with structured Chat, live xterm.js Terminal, Git Diff review, and authenticated Web Preview Proxy.',
+        'Matrix is a unified, tmux-first multi-machine session manager for Claude Code, DeepSeek Harness (dsh), generic CLIs, and daemons — with Reboot-Safe Terminal Ledger & On-Demand Recovery, structured Chat, live xterm.js Terminal, Git Diff review, and authenticated Web Preview Proxy.',
       'hero.ctaStart': 'Get Started in 60s',
       'hero.ctaGithub': 'View on GitHub',
       'hero.metric1': 'attach, not resume',
+      'hero.metric5': 'on-demand window recovery',
       'hero.metric2': 'zero inbound ports on workers',
       'hero.metric3': 'Claude Code & dsh native logs',
       'hero.metric4': 'public-internet hardened',
+      'tab.recovery': 'Recovery Center',
+      'rec.banner': 'Saved Workspace Ready: 3 recoverable tmux windows after reboot',
+      'rec.strategy': 'Layout: Merge into original tmux session (dev-stack)',
+      'rec.restoreBtn': 'Restore Selected (2)',
       'feat.eyebrow': 'Capabilities',
       'feat.title': 'Built like a PI / Tech Lead Console',
       'feat.sub':
         'Treat every long-running coding agent as a durable digital employee you can inspect, unblock, review, and steer from desktop or mobile.',
+      'f0.badge': 'New · Reboot Without Fear',
+      'f0.title': 'Reboot-Safe Terminal Ledger & On-Demand Recovery',
+      'f0.body':
+        'Stop putting off OS updates and machine reboots just because you have dozens of tmux windows open. Matrix persists every tmux window’s context to SQLite so when your machine restarts and tmux vanishes, you selectively rebuild only what you need in seconds — never blindly spawning every service at once.',
+      'f0.p1.title': 'Window-Level Context Ledger',
+      'f0.p1.body':
+        'Tracks cwd, Git branch/worktree, custom title, group, note, ports, and last 20-line output snapshot per tmux window.',
+      'f0.p2.title': 'Safe Selective & Batch Restore',
+      'f0.p2.body':
+        'One-click claude --resume / dsh --resume for Agents, safe directory-only shell default for services, and multi-window tmux layout restoration with zero duplicates.',
+      'f0.p3.title': 'Auto-Redacted Command History',
+      'f0.p3.body':
+        'Zero-config foreground command capture + optional zsh preexec hook, with automatic API key, token, and password redaction before SQLite persistence.',
       'f1.title': 'tmux-First Durability',
       'f1.body':
         'Sessions live in native tmux containers. Close your browser, switch devices, or restart the Hub — agents keep running. Adopt existing tmux sessions in one click and attach locally anytime.',
@@ -64,17 +82,35 @@
       'hero.title2': '统一指挥多机 24/7',
       'hero.title3': 'Coding Agent 团队',
       'hero.sub':
-        'Matrix 是以 tmux 为持久底座的多机 Coding Agent 会话中枢，原生适配 Claude Code、DeepSeek Harness (dsh) 与任意 CLI —— 集员工看板、结构化 Chat、实时 xterm.js 终端、Git Diff 评审与远程 Web 预览代理于一体。',
+        'Matrix 是以 tmux 为持久底座的多机 Coding Agent 会话中枢，原生适配 Claude Code、DeepSeek Harness (dsh) 与任意 CLI —— 集重启无忧窗口级持久化与按需恢复、员工看板、结构化 Chat、实时 xterm.js 终端、Git Diff 评审与远程 Web 预览代理于一体。',
       'hero.ctaStart': '60 秒快速启动',
       'hero.ctaGithub': '前往 GitHub',
       'hero.metric1': 'attach 而非 resume，断网不掉线',
+      'hero.metric5': '重启后窗口级按需恢复',
       'hero.metric2': '远程工作机零入站端口',
       'hero.metric3': '原生解析 Claude Code 与 dsh 日志',
       'hero.metric4': '公网安全默认加固',
+      'tab.recovery': '恢复中心',
+      'rec.banner': '上次运行现场已保存：重启后有 3 个可恢复 tmux 窗口',
+      'rec.strategy': '恢复布局：按原 tmux session（dev-stack）合并为多 window',
+      'rec.restoreBtn': '恢复已勾选 (2)',
       'feat.eyebrow': '核心能力',
       'feat.title': '专为长生命周期 Agent 打造的指挥台',
       'feat.sub':
         '把分散在本地、Mac Studio、GPU 服务器和云主机上的 Agent 统一纳管，无论在电脑还是手机上都能随时审批、验收和微调。',
+      'f0.badge': '重磅新特性 · 告别「舍不得重启」',
+      'f0.title': '重启无忧：窗口级终端持久化与按需恢复',
+      'f0.body':
+        '不再因为开了几十个 tmux 窗口而迟迟不敢重启机器。Matrix 以 tmux window 为粒度持续持久化每个任务现场到 SQLite；机器重启、tmux 消失后，打开恢复中心即可一览上次所有窗口并按需挑选重建——不盲目拉起冲突服务，把灾后重建成本降到最低。',
+      'f0.p1.title': 'Window 级任务档案',
+      'f0.p1.body':
+        '自动持久化每个窗口的工作目录、Git 分支/Worktree、自定义标题、分组、备注、端口与重启前末尾 20 行输出快照。',
+      'f0.p2.title': '安全单条与批量按需恢复',
+      'f0.p2.body':
+        'Agent 任务一键 claude/dsh --resume 续聊，开发服务默认安全仅开目录终端，支持合并还原原 tmux 多窗口结构且零重复档案。',
+      'f0.p3.title': '命令历史采集与自动脱敏',
+      'f0.p3.body':
+        '零配置进程树前台命令捕获 + 可选 zsh preexec Hook，落盘前自动屏蔽 API Key、Token 与密码，绝不留明文凭据。',
       'f1.title': 'tmux 优先持久底座',
       'f1.body':
         '所有会话运行在宿主机原生 tmux 中，关网页、切设备或重启 Hub 均不中断进程；一键接管已有 tmux 会话，随时支持本地终端 tmux attach。',
@@ -130,6 +166,7 @@
       toggle.textContent = lang === 'en' ? '中文' : 'EN';
     }
     document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+    updateDemoRestoreLabel();
   }
 
   // Language toggle
@@ -206,4 +243,40 @@
       banner.replaceChildren(status);
     });
   });
+
+  // Interactive Recovery Center demo in Hero mockup
+  const demoRecChecks = Array.from(document.querySelectorAll('.demo-rec-check'));
+  const demoRestoreBtn = document.getElementById('demo-restore-btn');
+  const demoRecoveryHeader = document.getElementById('demo-recovery-header');
+
+  function updateDemoRestoreLabel() {
+    if (!demoRestoreBtn) {
+      return;
+    }
+    const count = demoRecChecks.filter((c) => c.checked).length;
+    demoRestoreBtn.disabled = count === 0;
+    demoRestoreBtn.textContent =
+      currentLang === 'zh' ? `恢复已勾选 (${count})` : `Restore Selected (${count})`;
+  }
+
+  demoRecChecks.forEach((checkbox) => {
+    checkbox.addEventListener('change', updateDemoRestoreLabel);
+  });
+
+  if (demoRestoreBtn && demoRecoveryHeader) {
+    demoRestoreBtn.addEventListener('click', () => {
+      const count = demoRecChecks.filter((c) => c.checked).length;
+      if (count === 0) {
+        return;
+      }
+      const status = document.createElement('span');
+      status.style.fontFamily = 'var(--font-mono)';
+      status.style.color = '#6ee7b7';
+      status.textContent =
+        currentLang === 'zh'
+          ? `✓ 已按需恢复 ${count} 个窗口到 tmux dev-stack（自动复用原档案 ID，无重复）`
+          : `✓ Restored ${count} window(s) into tmux dev-stack (rebound via @agent_hub_record_id)`;
+      demoRecoveryHeader.replaceChildren(status);
+    });
+  }
 })();

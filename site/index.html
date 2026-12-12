@@ -6,7 +6,7 @@
     <title>Matrix — Multi-Machine Coding Agent Session Manager</title>
     <meta
       name="description"
-      content="Matrix is a tmux-first multi-machine Coding Agent Session Manager for Claude Code, DeepSeek Harness (dsh), and CLI agents — featuring structured Chat, live xterm.js Terminal, Git Diff review, and Live Web Preview Proxy."
+      content="Matrix is a tmux-first multi-machine Coding Agent Session Manager for Claude Code, DeepSeek Harness (dsh), and CLI agents — featuring Reboot-Safe Terminal Ledger & On-Demand Recovery, structured Chat, live xterm.js Terminal, Git Diff review, and Live Web Preview Proxy."
     />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -77,8 +77,9 @@
 
           <p class="hero-sub" data-i18n="hero.sub">
             Matrix is a unified, tmux-first multi-machine session manager for Claude Code, DeepSeek
-            Harness (dsh), generic CLIs, and daemons — with structured Chat, live xterm.js Terminal,
-            Git Diff review, and authenticated Web Preview Proxy.
+            Harness (dsh), generic CLIs, and daemons — with Reboot-Safe Terminal Ledger &amp;
+            On-Demand Recovery, structured Chat, live xterm.js Terminal, Git Diff review, and
+            authenticated Web Preview Proxy.
           </p>
 
           <div class="hero-cta">
@@ -97,6 +98,7 @@
 
           <div class="hero-metrics">
             <span><strong>tmux</strong><span data-i18n="hero.metric1">attach, not resume</span></span>
+            <span><strong>Reboot-Safe</strong><span data-i18n="hero.metric5">on-demand window recovery</span></span>
             <span><strong>wss://</strong><span data-i18n="hero.metric2">zero inbound ports on workers</span></span>
             <span><strong>JSONL+zstd</strong><span data-i18n="hero.metric3">Claude Code &amp; dsh native logs</span></span>
             <span><strong>Zero-Trust</strong><span data-i18n="hero.metric4">public-internet hardened</span></span>
@@ -113,6 +115,9 @@
                 <button class="console-tab" type="button" data-tab="terminal">Web Terminal</button>
                 <button class="console-tab" type="button" data-tab="review">Git Diff &amp; Review</button>
                 <button class="console-tab" type="button" data-tab="preview">Live Preview</button>
+                <button class="console-tab" type="button" data-tab="recovery" data-i18n="tab.recovery">
+                  Recovery Center
+                </button>
               </div>
               <div class="console-url">https://hub.example.com</div>
             </div>
@@ -263,6 +268,53 @@
                     </div>
                   </div>
                 </div>
+
+                <div id="pane-recovery" class="pane-view">
+                  <div id="demo-recovery-header" class="recovery-demo-header">
+                    <span data-i18n="rec.banner">Saved Workspace Ready: 3 recoverable tmux windows after reboot</span>
+                    <span class="badge badge-sky">SQLite Ledger · Redacted</span>
+                  </div>
+                  <div class="recovery-demo-list">
+                    <div class="recovery-demo-item">
+                      <label>
+                        <input type="checkbox" class="demo-rec-check" checked />
+                        <div>
+                          <div class="roster-name">Auth Refactor · <span style="color:var(--text-subtle);font-weight:500">dev-stack:auth</span></div>
+                          <div class="roster-meta">~/repos/app · feat/oauth · group: Backend</div>
+                          <span class="recovery-demo-cmd">claude --resume 'sess_019a4f'</span>
+                        </div>
+                      </label>
+                      <span class="badge badge-emerald">Resume Agent</span>
+                    </div>
+                    <div class="recovery-demo-item">
+                      <label>
+                        <input type="checkbox" class="demo-rec-check" checked />
+                        <div>
+                          <div class="roster-name">Core API Server · <span style="color:var(--text-subtle);font-weight:500">dev-stack:api</span></div>
+                          <div class="roster-meta">~/repos/api · main · :3000 · last: pnpm dev</div>
+                          <span class="recovery-demo-cmd">Safe default: Open Directory Shell</span>
+                        </div>
+                      </label>
+                      <span class="badge badge-sky">Shell Only</span>
+                    </div>
+                    <div class="recovery-demo-item">
+                      <label>
+                        <input type="checkbox" class="demo-rec-check" />
+                        <div>
+                          <div class="roster-name">GPU Scratchpad · <span style="color:var(--text-subtle);font-weight:500">dev-stack:scratch</span></div>
+                          <div class="roster-meta">~/tmp/bench · skip until needed</div>
+                        </div>
+                      </label>
+                      <span class="badge badge-slate">Optional</span>
+                    </div>
+                  </div>
+                  <div class="recovery-demo-bar">
+                    <span data-i18n="rec.strategy">Layout: Merge into original tmux session (dev-stack)</span>
+                    <button id="demo-restore-btn" class="mini-btn mini-btn-approve" type="button" data-i18n="rec.restoreBtn">
+                      Restore Selected (2)
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -282,6 +334,44 @@
           </div>
 
           <div class="bento">
+            <article class="card card-featured">
+              <div class="card-featured-top">
+                <div class="card-icon" style="margin-bottom: 0">↺</div>
+                <span class="card-featured-badge" data-i18n="f0.badge">New · Reboot Without Fear</span>
+              </div>
+              <h3 data-i18n="f0.title">Reboot-Safe Terminal Ledger &amp; On-Demand Recovery</h3>
+              <p data-i18n="f0.body">
+                Stop putting off OS updates and machine reboots just because you have dozens of
+                tmux windows open. Matrix persists every tmux window's context to SQLite so when
+                your machine restarts and tmux vanishes, you selectively rebuild only what you need
+                in seconds — never blindly spawning every service at once.
+              </p>
+              <div class="card-featured-pillars">
+                <div class="card-featured-pillar">
+                  <strong data-i18n="f0.p1.title">Window-Level Context Ledger</strong>
+                  <span data-i18n="f0.p1.body">
+                    Tracks cwd, Git branch/worktree, custom title, group, note, ports, and last
+                    20-line output snapshot per tmux window.
+                  </span>
+                </div>
+                <div class="card-featured-pillar">
+                  <strong data-i18n="f0.p2.title">Safe Selective &amp; Batch Restore</strong>
+                  <span data-i18n="f0.p2.body">
+                    One-click claude --resume / dsh --resume for Agents, safe directory-only shell
+                    default for services, and multi-window tmux layout restoration with zero
+                    duplicates.
+                  </span>
+                </div>
+                <div class="card-featured-pillar">
+                  <strong data-i18n="f0.p3.title">Auto-Redacted Command History</strong>
+                  <span data-i18n="f0.p3.body">
+                    Zero-config foreground command capture + optional zsh preexec hook, with
+                    automatic API key, token, and password redaction before SQLite persistence.
+                  </span>
+                </div>
+              </div>
+            </article>
+
             <article class="card">
               <div class="card-icon">$_</div>
               <h3 data-i18n="f1.title">tmux-First Durability</h3>
@@ -371,6 +461,7 @@
               <h4>Matrix Hub (Fastify + SQLite WAL)</h4>
               <ul>
                 <li>Auth, Rate Limit &amp; Origin Guard</li>
+                <li>Terminal Ledger &amp; Recovery API</li>
                 <li>Unified Local + Remote NodeRegistry</li>
                 <li>9B Binary Stream Mux (PTY &amp; Proxy)</li>
                 <li>Append-Only EventBus &amp; Audit Log</li>
@@ -382,8 +473,9 @@
             <div class="arch-box">
               <h4>Worker Nodes (Local / Linux / macOS)</h4>
               <ul>
-                <li>tmux + node-pty + Git Worktrees</li>
+                <li>tmux Windows + node-pty + Worktrees</li>
                 <li>Claude Code JSONL/Hooks + dsh zstd</li>
+                <li>Redacted Command &amp; Snapshot Tracker</li>
                 <li>realpathSync File &amp; Git Sandbox</li>
                 <li>Localhost HTTP/WS Port Forwarder</li>
               </ul>

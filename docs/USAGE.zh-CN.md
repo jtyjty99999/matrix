@@ -332,3 +332,50 @@ Matrix 自动关联 `dsh` 进程与 `$DSH_HOME/sessions/--<projectKey(cwd)>--/<s
      --name workstation-linux
    ```
 3. 网络抖动或 Hub 重启时，远程节点会自动以指数退避重连。如需 24/7 开机自启，请参照 [`docs/DEPLOYMENT.zh-CN.md`](./DEPLOYMENT.zh-CN.md) 安装 `systemd`（Linux）或 `launchd`（macOS）服务模板。
+
+---
+
+## 10. 终端任务持久化与重启后按需恢复
+
+Matrix 会以 **`tmux window`（窗口）级粒度** 将所有终端任务持续持久化到 Hub SQLite 账本（`terminal_records`）。当本机或远程工作机重启、`tmux` 消失后，无需凭记忆回想之前开了哪些目录、跑过什么命令、对应哪个 Agent 对话——打开 Matrix 即可一览上次现场并按需挑选恢复。
+
+### 零配置自动持久化的元信息
+- **目录与任务归类**：工作目录（`cwd`）、Git 分支（直接读取 `.git/HEAD`，兼容 worktree）、`tmux` session 与 window 名称、自定义标题、分组（Group）、备注与置顶收藏状态。
+- **命令历史与重启前现场快照**：
+  - 自动从进程树捕获前台命令（开发服务、LLM 推理服务、构建测试、Agent 进程）以及通过 Matrix 创建/下发的命令。
+  - 自动采集清洗后的末尾 20 行输出快照与曾监听的本地端口。
+  - 所有命令与输出快照落盘前都会经过敏感凭据脱敏（自动屏蔽 `*_KEY=`、`*_TOKEN=`、`*_SECRET=`、`PASSWORD=`、`Bearer ...`、`--token`、`sk-...`、`ghp_...`）。
+- **Agent 一键续聊信息**：自动记录 Claude Code（`claude --resume '<id>'`）与 DeepSeek Harness（`dsh --profile '<profile>' --resume '<id>'`）的会话 ID 与安全参数。
+
+### 重启生命周期与按需重建流程
+1. **重启前日常整理**：随时在左侧看板切换 **按机器 / 按分组** 视图，点击卡片或顶栏铅笔图标编辑自定义标题、分组、备注与收藏。
+2. **机器重启后**：节点重新上线并上报最新窗口后，已消失的窗口会从 `live` 平滑转为 **`recoverable`（可恢复）**，绝不静默丢失。
+3. **按需精准恢复**：点击左侧顶栏 **恢复中心** 或空工作区的 **「上次运行现场已保存」** 卡片：
+   - 可按机器、分组、任务类型、收藏或全文检索目录/命令历史，展开查看重启前的最近命令与末尾终端输出。
+   - **单条恢复（安全优先）**：
+     - **Claude Code / `dsh` 任务**：主按钮 **恢复 Agent 对话**（在原目录重建 window 并自动 `--resume` 续聊），同时提供 **仅开目录终端**、**编辑后恢复** 与 **复制命令**。
+     - **开发服务 / 普通终端**：默认主按钮为 **仅开目录终端**（避免盲目自动拉起服务导致端口冲突或显存打满），需要时可点 **重跑上次命令** 或从历史命令列表任选一条执行。
+   - **批量勾选按需恢复**：只勾选当下需要的窗口，支持选择 **按原 tmux session 合并为多 window**（默认）或 **各自新建独立 tmux session**；非 Agent 终端的自动重跑开关默认关闭。
+   - 恢复创建的新 window 会写入 `@agent_hub_record_id`，自动与原档案重新绑定回 `live`，完整保留历史分组、备注与命令记录且不产生重复项。
+
+### 可选增强：瞬时短命令 Shell Hook（`zsh` / `bash`）
+默认零配置已可完整记录所有常驻进程与通过 Matrix 执行的命令。若希望连 `git status`、`curl` 等毫秒级本地交互命令也按窗口精确归档，Matrix 已为受管窗口自动注入 `AGENT_HUB_SHELL_HOOK_URL` 与 `AGENT_HUB_HOOK_SECRET`，只需在 `~/.zshrc` 中追加以下可选片段：
+
+```zsh
+# 可选：Matrix 本地回环 Shell 命令采集 Hook（带随机密钥鉴权）
+_matrix_preexec() {
+  [[ -n "${AGENT_HUB_SHELL_HOOK_URL:-}" && -n "${AGENT_HUB_HOOK_SECRET:-}" ]] || return 0
+  local cmd="$1"
+  [[ -n "$cmd" ]] || return 0
+  (
+    curl -sS --max-time 0.4 -X POST "$AGENT_HUB_SHELL_HOOK_URL" \
+      -H "Content-Type: application/json" \
+      -H "X-Agent-Hook-Secret: $AGENT_HUB_HOOK_SECRET" \
+      --data-binary "$(node -e 'process.stdout.write(JSON.stringify({command:process.argv[1],cwd:process.cwd()}))' "$cmd")" \
+      >/dev/null 2>&1 &
+  )
+}
+autoload -Uz add-zsh-hook
+add-zsh-hook preexec _matrix_preexec
+```
+

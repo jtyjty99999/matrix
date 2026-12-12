@@ -24,6 +24,7 @@
 现代 Coding Agent 早已不再是一次性的短对话脚本，而是运行在你的笔记本、Mac Studio、Linux GPU 工作站和云主机上的 **24/7 数字员工**。Matrix 在不改变你原有本地终端习惯的前提下，将所有机器上的 Agent 统一收纳进同一个指挥台：
 
 - **`tmux` 优先持久底座（`attach` 而非 `resume`）**：每个会话都运行在宿主机原生 `tmux` 中。关闭网页、切换手机/电脑，甚至重启 Hub，Agent 进程都不会中断；一键接管已有 `tmux` 会话，随时支持在本地终端或 VS Code 中 `tmux attach`。
+- **重启无忧：窗口级任务持久化与按需恢复（Terminal Ledger & On-Demand Recovery）**：告别「开了几十个终端，舍不得重启机器」的焦虑。Matrix 以 **`tmux` window 粒度**持续将工作目录（`cwd`）、Git 分支 / Worktree、自定义标题、分组、备注、自动脱敏的命令历史与末尾输出快照、监听端口以及 Agent 续聊信息（`claude --resume` / `dsh --profile ... --resume`）持久化到 Hub SQLite。机器重启、`tmux` 消失后，原有任务自动转入 **恢复中心（Recoverable）** —— 打开网页即可看清上次现场，**单条或批量勾选按需重建**（服务终端默认安全仅开目录、Agent 一键续聊、支持按原 `tmux` session 合并为多 window 还原且不产生重复档案）。
 - **结构化 Chat 控制台 + 真实 Web 终端**：直接增量解析 CLI 原生日志（**Claude Code** JSONL + 本地 HTTP Hooks、**DeepSeek Harness `dsh`** 拼接 `.jsonl.zstd` 及撕裂帧恢复），清晰呈现 Markdown 回复、可折叠思考过程、成对工具调用与一键 **Approve / Deny / Stop**；需要底层介入时，一键切到真实 `xterm.js` PTY 终端（附带手机端快捷按键条）。
 - **内置代码评审与远程 Live Web 预览**：在网页端直接查看工作区 Git Diff，输入审查意见后一键「**Comment → Send to Chat**」回传给 Agent；通过 `realpathSync` 路径沙箱安全浏览工作区文件；并通过带鉴权的 **Live Web Preview Proxy**（`/preview/:nodeId/:port/*`，支持 HTTP 与 WebSocket HMR）直接预览远程工作机上的开发服务。
 - **手机扫码一键访问（Phone QR）**：点击顶栏 **手机扫码** 即可离线生成 SVG 二维码，自动探测本机局域网 Wi-Fi / Tailscale / 公网 HTTPS 地址，并签发 120 秒一次性 URL Hash 免密登录令牌，手机扫码直达当前会话。
@@ -95,6 +96,7 @@
   ┌─────────────────────────────────────────────────────────────────────┐
   │  Matrix Hub  (@agent-hub/hub · Fastify + node:sqlite WAL)           │
   │  • 登录认证、限流、严格 Origin 校验、EventBus 事件总线与审计日志       │
+  │  • 终端持久化账本（Window 级元信息存档、重启状态机与按需批量恢复）     │
   │  • /api/* REST  ·  /ws/events  ·  /ws/terminal  ·  /preview/:n/:p/* │
   │  • 内置本地节点 (InProcess)  +  /ws/node 远程节点多路复用隧道          │
   └──────────────────────┬──────────────────────────────┬───────────────┘
@@ -102,8 +104,9 @@
                          ▼                              ▼
            ┌──────────────────────────┐    ┌──────────────────────────┐
            │  本机节点 (Local Node)    │    │  远程 GPU / 云主机 Node   │
-           │  • tmux + node-pty       │    │  • tmux + node-pty       │
+           │  • tmux 窗口 + node-pty  │    │  • tmux 窗口 + node-pty  │
            │  • Claude / dsh 适配器    │    │  • Claude / dsh 适配器    │
+           │  • 脱敏命令历史与现场快照 │    │  • 脱敏命令历史与现场快照 │
            │  • Git + 文件路径沙箱     │    │  • Git + 文件路径沙箱     │
            │  • 本机端口 HTTP/WS 转发  │    │  • 本机端口 HTTP/WS 转发  │
            └──────────────────────────┘    └──────────────────────────┘
@@ -198,6 +201,9 @@ pnpm test:e2e           # 运行 Playwright E2E（真实 tmux + Git Diff + 预�
 - **WebSocket 加固**：浏览器 WS 连接须先用 Cookie + CSRF 换取 30 秒一次性专用票据（区分 `events` 与 `terminal`），并强制校验 `Origin` 头。
 - **工作区文件沙箱**：所有文件浏览、读取与 Git 接口均通过 `fs.realpathSync` 校验目标路径严格位于会话 `cwd` 内，阻断 `../` 越权与符号链接逃逸。
 - **预览代理 Cookie 隔离**：`/preview/:nodeId/:port/*` 转发上游前自动剥离 Hub 会话 Cookie 与 `Authorization` 头，屏蔽上游 `Set-Cookie`，并强制添加 `CSP: frame-ancestors 'self'` 与 `X-Content-Type-Options: nosniff`。
+- **任务账本敏感凭据自动脱敏**：所有命令历史与重启前终端输出快照在写入 SQLite 前都会自动屏蔽 `*_KEY=`、`*_TOKEN=`、`*_SECRET=`、`PASSWORD=`、`Bearer ...`、`--token`、`sk-...`、`ghp_...` 等敏感字段，杜绝明文凭据落盘。
+
+> 完整用法与可选 `zsh` `preexec` 命令采集 Hook 详见 [`docs/USAGE.zh-CN.md`](./docs/USAGE.zh-CN.md#10-终端任务持久化与重启后按需恢复)。
 
 ---
 

@@ -24,6 +24,7 @@
 Modern coding agents are no longer disposable one-shot prompts — they are **24/7 digital employees** running across your laptop, Mac Studio, Linux GPU workstations, and cloud VMs. Matrix unifies all of them into a single command center without replacing your local terminal workflow:
 
 - **`tmux`-First Durable Runtime (`attach`, not `resume`)**: Every session lives inside a real `tmux` session on its host machine. Close your browser, switch from laptop to phone, or restart the Hub — your agents never die. Existing `tmux` sessions can be adopted in one click, and you can `tmux attach` from any local terminal or VS Code at any time.
+- **Reboot-Safe Terminal Ledger & On-Demand Recovery**: Stop putting off machine reboots just because you have dozens of `tmux` windows open. Matrix continuously persists every `tmux` window's working directory (`cwd`), Git branch/worktree, custom title, group, note, secret-redacted command history, last output snapshot, listening ports, and Agent resume metadata (`claude --resume` / `dsh --profile ... --resume`) to Hub SQLite. After a reboot, vanished windows become **Recoverable** instead of disappearing — inspect what was running and **selectively restore** single or batched windows on demand (safe directory shell by default for services, one-click `--resume` for Agents, and layout preservation inside the original `tmux` session).
 - **Structured Chat Console + Real Terminal**: Read clean Markdown responses, collapsible reasoning/thinking blocks, paired tool calls, and inline **Approve / Deny / Stop** prompts projected directly from native CLI logs (**Claude Code** JSONL + HTTP Hooks, **DeepSeek Harness `dsh`** concatenated `.jsonl.zstd` with torn-frame recovery) — or jump straight into an interactive `xterm.js` PTY terminal with a mobile quick-key strip.
 - **Built-in Code Review & Live Web Preview**: Inspect workspace Git diffs and send line/file feedback directly back to the agent (**"Comment → Send to Chat"**), browse files through a `realpathSync`-sandboxed explorer, and interact with dev servers running on remote worker machines via the authenticated **Live Web Preview Proxy** (`/preview/:nodeId/:port/*`, supporting HTTP & WebSocket HMR).
 - **Mobile QR Code One-Tap Access**: Click **Phone QR** in the top bar to generate an offline SVG QR code with automatic LAN / Tailscale / public HTTPS URL detection and a single-use 120-second hash-fragment quick-login token — jump straight into the active session from your phone without typing passwords.
@@ -95,6 +96,7 @@ Monitor all `tmux` agents across Mac / Linux machines, surface approval prompts 
   ┌─────────────────────────────────────────────────────────────────────┐
   │  Matrix Hub  (@agent-hub/hub · Fastify + node:sqlite WAL)           │
   │  • Auth, Rate Limits, Origin Enforcement, EventBus + Audit Log      │
+  │  • Terminal Ledger (window-level persistence & on-demand recovery)  │
   │  • /api/* REST  ·  /ws/events  ·  /ws/terminal  ·  /preview/:n/:p/* │
   │  • Embedded Local Node (InProcess)  +  /ws/node Remote Tunnel Mux   │
   └──────────────────────┬──────────────────────────────┬───────────────┘
@@ -102,8 +104,9 @@ Monitor all `tmux` agents across Mac / Linux machines, surface approval prompts 
                          ▼                              ▼
            ┌──────────────────────────┐    ┌──────────────────────────┐
            │  Local Machine (Node)    │    │  Remote GPU / VM (Node)  │
-           │  • tmux + node-pty       │    │  • tmux + node-pty       │
+           │  • tmux windows + pty    │    │  • tmux windows + pty    │
            │  • Claude / dsh Adapters │    │  • Claude / dsh Adapters │
+           │  • Redacted Cmd Tracker  │    │  • Redacted Cmd Tracker  │
            │  • Git + Safe File Guard │    │  • Git + Safe File Guard │
            │  • Localhost HTTP/WS Fwd │    │  • Localhost HTTP/WS Fwd │
            └──────────────────────────┘    └──────────────────────────┘
@@ -198,6 +201,9 @@ pnpm test:e2e           # Run Playwright E2E smoke test against real tmux + Git 
 - **WebSocket Hardening**: Single-use 30-second purpose-scoped WS tickets (`events` vs `terminal`) + strict `Origin` header validation.
 - **Workspace Containment**: All file & Git endpoints enforce `fs.realpathSync` boundary verification inside the session `cwd`, blocking `../` traversal and symlink escapes.
 - **Preview Proxy Cookie Isolation**: `/preview/:nodeId/:port/*` strips Hub session cookies and `Authorization` headers before forwarding upstream, blocks upstream `Set-Cookie`, and enforces `CSP: frame-ancestors 'self'` + `X-Content-Type-Options: nosniff`.
+- **Automatic Secret Redaction in Terminal Ledger**: Before persisting command history or terminal snapshots to SQLite, Matrix automatically scrubs `*_KEY=`, `*_TOKEN=`, `*_SECRET=`, `PASSWORD=`, `Bearer ...`, `--token`, `sk-...`, and `ghp_...` values so credentials never hit disk.
+
+> See [`docs/USAGE.md#10-terminal-persistence--post-reboot-on-demand-recovery`](./docs/USAGE.md#10-terminal-persistence--post-reboot-on-demand-recovery) for the full Reboot-Safe Recovery Center guide and optional `zsh` `preexec` shell hook.
 
 ---
 

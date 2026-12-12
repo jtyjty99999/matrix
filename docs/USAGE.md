@@ -332,3 +332,50 @@ You can open Matrix on your phone in seconds without typing URLs or passwords:
      --name workstation-linux
    ```
 3. The remote daemon reconnects automatically with exponential backoff if the network drops or the Hub restarts. For 24/7 operation, install the `systemd` or `launchd` templates in [`docs/DEPLOYMENT.md`](./DEPLOYMENT.md).
+
+---
+
+## 10. Terminal Persistence & Post-Reboot On-Demand Recovery
+
+Matrix persists every `tmux` **window** (not just top-level sessions) into a durable **Terminal Ledger** inside Hub SQLite (`terminal_records`). When a machine reboots and `tmux` disappears, your saved workspace stays intact so you can selectively bring back only what you need without rebuilding from memory.
+
+### What Is Automatically Persisted (Zero Config)
+- **Window & Repository Context**: working directory (`cwd`), Git branch (`.git/HEAD`, including worktrees), `tmux` session & window names, custom display name, group, note, and pinned favorite status.
+- **Command History & Last Output Snapshot**:
+  - Foreground process commands discovered from each pane's process tree (servers, LLM runtimes, build/test runners, Agents) plus commands launched or sent through Matrix.
+  - Cleaned 20-line trailing terminal output snapshot and discovered listening localhost ports.
+  - All recorded commands and snapshots pass through automatic credential redaction (`*_KEY=`, `*_TOKEN=`, `*_SECRET=`, `PASSWORD=`, `Bearer ...`, `--token`, `sk-...`, `ghp_...`).
+- **Agent Resume Metadata**: external session IDs and safe CLI flags for Claude Code (`claude --resume '<id>'`) and DeepSeek Harness (`dsh --profile '<profile>' --resume '<id>'`).
+
+### Reboot Lifecycle & On-Demand Recovery
+1. **Before Reboot**: Edit titles, organize windows into custom **Groups**, add recovery notes, or switch the Roster between **By Node** and **By Group**.
+2. **After Reboot**: Online nodes report their current `tmux` windows. Previously running windows that no longer exist smoothly transition from `live` → **`recoverable`** (never silently deleted).
+3. **Selective Recovery**: Open **Recovery** from the sidebar or the post-reboot banner:
+   - Inspect each saved window's directory, Git branch, recent command history, and last output snapshot.
+   - **Single-window restore**:
+     - For **Claude Code / `dsh`** records: click **Resume Agent** to recreate the window in its original directory and resume the conversation, or **Open Directory Shell** / **Edit & Restore**.
+     - For **Shells / Services**: defaults safely to **Open Directory Shell** (avoiding accidental port collisions or GPU OOM), with optional **Rerun Last Command** or per-command **Run** from history.
+   - **Batch selective restore**: check only the windows you currently need, choose whether to **Merge into original tmux sessions** (default) or create **Separate tmux sessions**, and keep **Also rerun last command for non-Agent shells** unchecked unless desired.
+   - Restored windows are tagged with `@agent_hub_record_id` so Matrix rebinds them back to their original record (`live`) with zero duplicate entries.
+
+### Optional: Instant Short-Command Shell Hook (`zsh` / `bash`)
+By default, Matrix captures long-running foreground processes and commands sent from the Web UI with zero shell configuration. To also capture sub-second interactive shell commands (like `git status` or `curl`) per window, Matrix injects `AGENT_HUB_SHELL_HOOK_URL` and `AGENT_HUB_HOOK_SECRET` into managed windows. Add the following optional snippet to `~/.zshrc`:
+
+```zsh
+# Optional Matrix shell command history hook (loopback only, secret-authenticated)
+_matrix_preexec() {
+  [[ -n "${AGENT_HUB_SHELL_HOOK_URL:-}" && -n "${AGENT_HUB_HOOK_SECRET:-}" ]] || return 0
+  local cmd="$1"
+  [[ -n "$cmd" ]] || return 0
+  (
+    curl -sS --max-time 0.4 -X POST "$AGENT_HUB_SHELL_HOOK_URL" \
+      -H "Content-Type: application/json" \
+      -H "X-Agent-Hook-Secret: $AGENT_HUB_HOOK_SECRET" \
+      --data-binary "$(node -e 'process.stdout.write(JSON.stringify({command:process.argv[1],cwd:process.cwd()}))' "$cmd")" \
+      >/dev/null 2>&1 &
+  )
+}
+autoload -Uz add-zsh-hook
+add-zsh-hook preexec _matrix_preexec
+```
+

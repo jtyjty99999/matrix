@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { GitCompare, MessageSquarePlus, RefreshCw } from 'lucide-react';
 import type { GitDiffResult, GitFileChange, GitStatusResult } from '@agent-hub/shared';
 import { apiClient } from '../../api/client.js';
+import { usePreferences } from '../../preferences/context.js';
 import { formatReviewFeedbackPrompt } from '../../utils/format.js';
 
 interface GitDiffTabProps {
@@ -21,6 +22,7 @@ function toDiffMode(entry: GitFileChange): 'unstaged' | 'staged' | 'untracked' {
 }
 
 export function GitDiffTab({ sessionId, active = true, onSendReviewToChat }: GitDiffTabProps) {
+  const { t } = usePreferences();
   const [status, setStatus] = useState<GitStatusResult | null>(null);
   const [selectedFile, setSelectedFile] = useState<GitFileChange | null>(null);
   const [diff, setDiff] = useState<GitDiffResult | null>(null);
@@ -95,13 +97,15 @@ export function GitDiffTab({ sessionId, active = true, onSendReviewToChat }: Git
         <div className="flex items-center justify-between border-b border-slate-800/80 px-3 py-2 text-xs">
           <div className="flex items-center gap-1.5 font-medium text-slate-300">
             <GitCompare className="h-3.5 w-3.5 text-sky-400" />
-            <span>Changed ({status?.changes.length ?? 0})</span>
+            <span>
+              {t('diff.changed')} ({status?.changes.length ?? 0})
+            </span>
           </div>
           <button
             type="button"
             onClick={() => void loadStatus()}
             className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-            title="Refresh git status"
+            title={t('diff.refreshTitle')}
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -110,10 +114,10 @@ export function GitDiffTab({ sessionId, active = true, onSendReviewToChat }: Git
         <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
           {error && <div className="p-2 text-xs text-rose-400">{error}</div>}
           {status && !status.isRepo && (
-            <div className="p-3 text-xs text-slate-500">Workspace is not a Git repository.</div>
+            <div className="p-3 text-xs text-slate-500">{t('diff.notRepo')}</div>
           )}
           {status?.isRepo && status.changes.length === 0 && (
-            <div className="p-3 text-xs text-slate-500">Working tree clean.</div>
+            <div className="p-3 text-xs text-slate-500">{t('diff.clean')}</div>
           )}
           {status?.changes.map((entry) => {
             const active = selectedFile?.path === entry.path;
@@ -154,7 +158,7 @@ export function GitDiffTab({ sessionId, active = true, onSendReviewToChat }: Git
         <div className="flex-1 overflow-auto bg-[#090c12] p-3 font-mono text-xs leading-relaxed">
           {!diff ? (
             <div className="flex h-full items-center justify-center text-slate-500">
-              Select a changed file to inspect its unified diff.
+              {t('diff.selectFile')}
             </div>
           ) : (
             <div data-testid="git-diff-content">
@@ -188,7 +192,7 @@ export function GitDiffTab({ sessionId, active = true, onSendReviewToChat }: Git
                   handleSendComment();
                 }
               }}
-              placeholder={`Comment on ${selectedFile.path} and send to agent…`}
+              placeholder={t('diff.commentPlaceholder', { file: selectedFile.path })}
               data-testid="diff-comment-input"
               className="flex-1 rounded-lg border border-slate-700 bg-[#0b0e14] px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 outline-none focus:border-sky-500"
             />
@@ -200,7 +204,7 @@ export function GitDiffTab({ sessionId, active = true, onSendReviewToChat }: Git
               className="inline-flex items-center gap-1 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-40"
             >
               <MessageSquarePlus className="h-3.5 w-3.5" />
-              <span>Send to Chat</span>
+              <span>{t('diff.sendToChat')}</span>
             </button>
           </div>
         )}

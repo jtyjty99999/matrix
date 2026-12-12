@@ -1,12 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { Lock, Sparkles } from 'lucide-react';
 import type { AuthMeResponse } from '../api/client.js';
+import { PreferencesBar } from '../components/common/PreferencesBar.js';
+import { usePreferences } from '../preferences/context.js';
 
 interface LoginPageProps {
   readonly onLogin: (username: string, password: string) => Promise<AuthMeResponse>;
 }
 
 export function LoginPage({ onLogin }: LoginPageProps) {
+  const { t } = usePreferences();
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -19,23 +22,24 @@ export function LoginPage({ onLogin }: LoginPageProps) {
     try {
       await onLogin(username.trim(), password);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed');
+      setError(err instanceof Error ? err.message : t('login.failed'));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="flex h-full items-center justify-center bg-[#0b0e14] p-4">
+    <div className="relative flex h-full items-center justify-center bg-[#0b0e14] p-4">
+      <div className="absolute right-4 top-4">
+        <PreferencesBar />
+      </div>
       <div className="w-full max-w-sm rounded-2xl border border-slate-800 bg-[#121722] p-6 shadow-2xl">
         <div className="mb-6 flex flex-col items-center text-center">
           <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
             <Sparkles className="h-6 w-6" />
           </div>
-          <h1 className="text-lg font-semibold text-slate-100">Agent Hub</h1>
-          <p className="mt-1 text-xs text-slate-400">
-            Multi-machine Coding Agent Session Console
-          </p>
+          <h1 className="text-lg font-semibold text-slate-100">{t('app.brand')}</h1>
+          <p className="mt-1 text-xs text-slate-400">{t('app.subtitle')}</p>
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
@@ -46,7 +50,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
           )}
 
           <label className="block space-y-1 text-xs">
-            <span className="text-slate-400">Username</span>
+            <span className="text-slate-400">{t('login.username')}</span>
             <input
               type="text"
               required
@@ -59,7 +63,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
           </label>
 
           <label className="block space-y-1 text-xs">
-            <span className="text-slate-400">Password</span>
+            <span className="text-slate-400">{t('login.password')}</span>
             <input
               type="password"
               required
@@ -78,7 +82,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
             className="flex w-full items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
           >
             <Lock className="h-4 w-4" />
-            <span>{loading ? 'Signing in…' : 'Sign In'}</span>
+            <span>{loading ? t('login.submitting') : t('login.submit')}</span>
           </button>
         </form>
       </div>

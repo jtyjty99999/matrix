@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ExternalLink, Globe, Plus, RefreshCw } from 'lucide-react';
 import type { DiscoveredPort } from '@agent-hub/shared';
 import { apiClient } from '../../api/client.js';
+import { usePreferences } from '../../preferences/context.js';
 
 interface PreviewTabProps {
   readonly nodeId: string;
 }
 
 export function PreviewTab({ nodeId }: PreviewTabProps) {
+  const { t } = usePreferences();
   const [ports, setPorts] = useState<DiscoveredPort[]>([]);
   const [selectedPort, setSelectedPort] = useState<number | null>(null);
   const [customPort, setCustomPort] = useState('');
@@ -37,7 +39,7 @@ export function PreviewTab({ nodeId }: PreviewTabProps) {
     e.preventDefault();
     const num = Number.parseInt(customPort, 10);
     if (!Number.isInteger(num) || num < 1024 || num > 65535) {
-      setError('Port must be between 1024 and 65535');
+      setError(t('preview.portError'));
       return;
     }
     setError(null);
@@ -80,7 +82,7 @@ export function PreviewTab({ nodeId }: PreviewTabProps) {
               max={65535}
               value={customPort}
               onChange={(e) => setCustomPort(e.target.value)}
-              placeholder="Port…"
+              placeholder={t('preview.portPlaceholder')}
               data-testid="preview-port-input"
               className="w-24 rounded-md border border-slate-700 bg-[#0b0e14] px-2 py-0.5 font-mono text-xs text-slate-100 outline-none focus:border-sky-500"
             />
@@ -90,7 +92,7 @@ export function PreviewTab({ nodeId }: PreviewTabProps) {
               className="inline-flex items-center gap-0.5 rounded-md bg-sky-500/20 border border-sky-500/40 px-2 py-0.5 text-xs text-sky-300 hover:bg-sky-500/30"
             >
               <Plus className="h-3 w-3" />
-              <span>Open</span>
+              <span>{t('preview.open')}</span>
             </button>
           </form>
         </div>
@@ -103,7 +105,7 @@ export function PreviewTab({ nodeId }: PreviewTabProps) {
               setReloadKey((k) => k + 1);
             }}
             className="rounded-md border border-slate-700 p-1 text-slate-300 hover:bg-slate-800"
-            title="Refresh ports & preview"
+            title={t('preview.refreshTitle')}
           >
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
@@ -115,7 +117,7 @@ export function PreviewTab({ nodeId }: PreviewTabProps) {
               className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2 py-1 text-xs text-slate-300 hover:bg-slate-800"
             >
               <ExternalLink className="h-3 w-3" />
-              <span>New Tab</span>
+              <span>{t('preview.newTab')}</span>
             </a>
           )}
         </div>
@@ -138,9 +140,9 @@ export function PreviewTab({ nodeId }: PreviewTabProps) {
           />
         ) : (
           <div className="flex h-full items-center justify-center p-6 text-center text-xs text-slate-500">
-            No localhost web server detected on this node yet.
+            {t('preview.emptyLine1')}
             <br />
-            Start a dev server inside the agent session or enter a port (1024–65535) above.
+            {t('preview.emptyLine2')}
           </div>
         )}
       </div>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, FileText, Folder } from 'lucide-react';
 import type { FileContent, FileEntry } from '@agent-hub/shared';
 import { apiClient } from '../../api/client.js';
+import { usePreferences } from '../../preferences/context.js';
 import { renderSafeMarkdown } from '../../utils/format.js';
 
 interface FilesTabProps {
@@ -9,6 +10,7 @@ interface FilesTabProps {
 }
 
 export function FilesTab({ sessionId }: FilesTabProps) {
+  const { t } = usePreferences();
   const [currentDir, setCurrentDir] = useState('.');
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [fileContent, setFileContent] = useState<FileContent | null>(null);
@@ -111,7 +113,7 @@ export function FilesTab({ sessionId }: FilesTabProps) {
       <div className="flex-1 min-w-0 overflow-auto bg-[#090c12] p-4">
         {!fileContent ? (
           <div className="flex h-full items-center justify-center text-xs text-slate-500">
-            Select a file to preview its content safely inside the workspace sandbox.
+            {t('files.selectPrompt')}
           </div>
         ) : fileContent.encoding === 'base64' && fileContent.mimeType.startsWith('image/') ? (
           <img

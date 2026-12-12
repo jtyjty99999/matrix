@@ -1,4 +1,6 @@
 import type { AgentKind, SessionStatus } from '@agent-hub/shared';
+import { usePreferences } from '../../preferences/context.js';
+import type { TranslationKey } from '../../preferences/translations.js';
 
 interface StatusPillProps {
   readonly status: SessionStatus;
@@ -7,43 +9,44 @@ interface StatusPillProps {
 
 const STATUS_STYLE: Record<
   SessionStatus,
-  { readonly dot: string; readonly badge: string; readonly label: string }
+  { readonly dot: string; readonly badge: string; readonly labelKey: TranslationKey }
 > = {
   waiting_approval: {
     dot: 'bg-amber-400 animate-pulse',
     badge: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-    label: 'Approval',
+    labelKey: 'status.waiting_approval',
   },
   error: {
     dot: 'bg-rose-400',
     badge: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
-    label: 'Error',
+    labelKey: 'status.error',
   },
   running: {
     dot: 'bg-emerald-400 animate-pulse',
     badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-    label: 'Running',
+    labelKey: 'status.running',
   },
   idle: {
     dot: 'bg-sky-400',
     badge: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
-    label: 'Idle',
+    labelKey: 'status.idle',
   },
   offline: {
     dot: 'bg-slate-500',
     badge: 'bg-slate-700/40 text-slate-400 border-slate-600/40',
-    label: 'Offline',
+    labelKey: 'status.offline',
   },
 };
 
 export function StatusPill({ status, compact = false }: StatusPillProps) {
+  const { t } = usePreferences();
   const cfg = STATUS_STYLE[status];
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${cfg.badge}`}
     >
       <span className={`h-1.5 w-1.5 rounded-full ${cfg.dot}`} />
-      {!compact && <span>{cfg.label}</span>}
+      {!compact && <span>{t(cfg.labelKey)}</span>}
     </span>
   );
 }

@@ -106,7 +106,104 @@ Because Matrix uses native `tmux` sessions with `window-size latest` and `aggres
 
 ---
 
-## 5. Agent Adapters & Native Transcripts
+## 5. `tmux` Setup, Configuration & Workflow
+
+Matrix uses `tmux` on every managed machine as the durable runtime container. Follow these guidelines for the best experience across local terminals, desktop browsers, and mobile phones.
+
+### Installing `tmux`
+
+```bash
+# macOS (Homebrew)
+brew install tmux
+
+# Ubuntu / Debian
+sudo apt update && sudo apt install -y tmux
+
+# Fedora / RHEL
+sudo dnf install -y tmux
+```
+
+### Recommended `~/.tmux.conf`
+
+Matrix automatically applies `window-size latest` and `aggressive-resize on` per managed session, and sets `@agent_hub_managed`, `@agent_hub_kind`, and `@agent_hub_id` user options. Adding the following baseline to `~/.tmux.conf` makes both local CLI and Web Terminal (`xterm.js`) feel crisp:
+
+```tmux
+# True color & modern terminal capabilities (works cleanly with xterm.js)
+set -g default-terminal "tmux-256color"
+set -ag terminal-overrides ",xterm-256color:RGB"
+
+# Generous scrollback history for long coding-agent runs
+set -g history-limit 50000
+
+# Enable mouse scrolling, pane selection, and resize
+set -g mouse on
+
+# Eliminate Esc key lag (important for Vim / Claude Code / interactive CLIs)
+set -sg escape-time 10
+
+# Multi-client viewport resizing (phone + desktop + local terminal)
+set -g window-size latest
+setw -g aggressive-resize on
+
+# Keep session alive if the foreground command exits unexpectedly (optional)
+# setw -g remain-on-exit on
+```
+
+Reload after editing:
+
+```bash
+tmux source-file ~/.tmux.conf
+```
+
+### Default Socket vs. Isolated Socket (`--tmux-socket`)
+
+- **Default socket (recommended for most users)**: Run `hub start` or `node start` without `--tmux-socket`. Matrix discovers every `tmux` session owned by the same OS user, so sessions you start in iTerm2 / VS Code / SSH appear automatically in the Roster.
+- **Isolated socket (`-L <name>`)**: If you want Matrix agents completely separated from your personal `tmux` sessions, pass `--tmux-socket`:
+  ```bash
+  node packages/cli/dist/index.js node start \
+    --hub wss://hub.example.com/ws/node \
+    --node-id node_xxxxxxxx \
+    --token <secret-token> \
+    --tmux-socket matrix
+  ```
+  When attaching locally to an isolated socket, include `-L matrix`:
+  ```bash
+  tmux -L matrix ls
+  tmux -L matrix attach -t <session-name>
+  ```
+
+### Starting Agents Manually in `tmux` & Adopting in Matrix
+
+You do not have to launch every session from the Web UI. You can start an agent directly over SSH or in your local terminal and Matrix will pick it up within 2 seconds:
+
+```bash
+# Start a detached Claude Code session in a repo
+tmux new-session -d -s feat-auth -c ~/projects/my-repo "claude"
+
+# Or start DeepSeek Harness (dsh)
+tmux new-session -d -s perf-tune -c ~/projects/my-repo "dsh"
+
+# Or open an interactive shell and start your tool inside
+tmux new-session -s debug-api -c ~/projects/my-repo
+```
+
+Then click **Adopt** in the Matrix Roster to mark it as Hub-managed (`@agent_hub_managed=1`).
+
+### Daily `tmux` Quick Reference
+
+| Action | Command / Shortcut |
+|---|---|
+| List all sessions on the machine | `tmux ls` (or `tmux -L <socket> ls`) |
+| Attach to a Matrix session locally | `tmux attach -t <session-name>` |
+| Detach locally **without** stopping the agent | Press `Ctrl+b`, then `d` |
+| Kill a session from CLI | `tmux kill-session -t <session-name>` |
+| Inspect Matrix metadata on a session | `tmux show-options -t <session-name> \| grep @agent_hub` |
+
+> **Important (OS user match)**: `tmux` sockets are scoped per Linux/macOS user (`/tmp/tmux-<uid>/...`). Always run `agent-hub hub start` / `agent-hub node start` under the **same OS user** that owns your `tmux` sessions and `~/.claude` / `~/.dsh` directories — avoid running the Node daemon as `root` if your agents run as a regular user.
+
+---
+
+## 6. Agent Adapters & Native Transcripts
 
 ### Claude Code
 Matrix correlates each tmux pane's process tree against `~/.claude/sessions/<pid>.json` and incrementally tails `~/.claude/projects/<encoded-cwd>/<sessionId>.jsonl`:
@@ -123,7 +220,11 @@ For any arbitrary shell, test runner, or daemon, Matrix captures recent pane out
 
 ---
 
-## 6. Workspace Tabs
+## 7. Workspace Tabs & UI Preferences
+
+### Language & Color Themes
+- Use the top-right switcher (available on the Login page, workspace header, and mobile roster header) to toggle between **English (`EN`)** and **简体中文 (`中文`)** at any time.
+- Choose from 4 built-in color themes — **Midnight Sky**, **Matrix Emerald**, **Nebula Violet**, and **Daylight** — which immediately update both the UI and the live `xterm.js` terminal palette without detaching `tmux`. Preferences persist in `localStorage`.
 
 ### Chat Console
 - Send single-line or multiline prompts safely (multiline prompts use tmux bracketed paste via `load-buffer` + `paste-buffer -p` so newlines are preserved instead of prematurely submitting).
@@ -141,7 +242,7 @@ For any arbitrary shell, test runner, or daemon, Matrix captures recent pane out
 
 ---
 
-## 7. Connecting Remote Machines
+## 8. Connecting Remote Machines
 
 1. On the Hub (via Web UI **Nodes** modal or CLI):
    ```bash

@@ -17,6 +17,8 @@ import {
   getDisplayTitle,
   shortenCwd,
 } from '../../utils/format.js';
+import { usePreferences } from '../../preferences/context.js';
+import { PreferencesBar } from '../common/PreferencesBar.js';
 import { AgentBadge, StatusPill } from '../common/StatusPill.js';
 
 interface RosterPanelProps {
@@ -42,6 +44,7 @@ export function RosterPanel({
   onOpenNodes,
   onAdoptSession,
 }: RosterPanelProps) {
+  const { t } = usePreferences();
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<FilterOption>('all');
 
@@ -76,7 +79,9 @@ export function RosterPanel({
             <Sparkles className="h-4 w-4" />
           </div>
           <div>
-            <h1 className="text-sm font-semibold tracking-tight text-slate-100">Agent Hub</h1>
+            <h1 className="text-sm font-semibold tracking-tight text-slate-100">
+              {t('app.brand')}
+            </h1>
             <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
               {wsConnected ? (
                 <Wifi className="h-3 w-3 text-emerald-400" />
@@ -84,18 +89,21 @@ export function RosterPanel({
                 <WifiOff className="h-3 w-3 text-amber-400" />
               )}
               <span>
-                {nodes.filter((n) => n.status === 'online').length}/{nodes.length} nodes ·{' '}
-                {sessions.length} agents
+                {nodes.filter((n) => n.status === 'online').length}/{nodes.length}{' '}
+                {t('roster.nodes')} · {sessions.length} {t('roster.agents')}
               </span>
             </div>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5">
+          <div className="md:hidden">
+            <PreferencesBar compact />
+          </div>
           <button
             type="button"
             onClick={onOpenNodes}
-            title="Manage Nodes"
+            title={t('roster.manageNodes')}
             className="rounded-lg border border-slate-700/80 bg-slate-800/60 p-1.5 text-slate-300 transition hover:border-slate-600 hover:text-white"
           >
             <Server className="h-4 w-4" />
@@ -107,7 +115,7 @@ export function RosterPanel({
             className="inline-flex items-center gap-1 rounded-lg bg-sky-500 px-2.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>New</span>
+            <span>{t('roster.new')}</span>
           </button>
         </div>
       </div>
@@ -117,7 +125,9 @@ export function RosterPanel({
         <div className="border-b border-amber-500/20 bg-amber-500/10 px-3 py-2">
           <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-amber-300">
             <AlertTriangle className="h-3.5 w-3.5" />
-            <span>Needs Attention ({attentionSessions.length})</span>
+            <span>
+              {t('roster.needsAttention')} ({attentionSessions.length})
+            </span>
           </div>
           <div className="flex flex-wrap gap-1.5">
             {attentionSessions.slice(0, 4).map((s) => (
@@ -142,18 +152,18 @@ export function RosterPanel({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search agents, repos, branches..."
+            placeholder={t('roster.searchPlaceholder')}
             className="w-full rounded-lg border border-slate-800 bg-[#0a0d14] py-1.5 pl-8 pr-3 text-xs text-slate-100 placeholder-slate-500 outline-none focus:border-sky-500/60"
           />
         </div>
         <div className="flex flex-wrap gap-1">
           {(
             [
-              ['all', 'All'],
-              ['attention', 'Attention'],
-              ['running', 'Running'],
-              ['waiting_approval', 'Approval'],
-              ['idle', 'Idle'],
+              ['all', t('roster.filterAll')],
+              ['attention', t('roster.filterAttention')],
+              ['running', t('roster.filterRunning')],
+              ['waiting_approval', t('roster.filterApproval')],
+              ['idle', t('roster.filterIdle')],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -176,9 +186,11 @@ export function RosterPanel({
       <div className="flex-1 overflow-y-auto p-2 space-y-4">
         {groupedByNode.length === 0 ? (
           <div className="px-3 py-8 text-center text-xs text-slate-500">
-            No sessions match your filter.
+            {t('roster.emptyLine1')}
             <br />
-            Click <strong className="text-slate-300">New</strong> to launch a tmux agent.
+            {t('roster.emptyLine2Prefix')}{' '}
+            <strong className="text-slate-300">{t('roster.new')}</strong>{' '}
+            {t('roster.emptyLine2Suffix')}
           </div>
         ) : (
           groupedByNode.map(([nodeId, nodeSessions]) => {
@@ -192,7 +204,7 @@ export function RosterPanel({
                       node?.status === 'online' ? 'text-emerald-400' : 'text-slate-500'
                     }
                   >
-                    {node?.status ?? 'offline'}
+                    {node?.status === 'online' ? t('roster.online') : t('roster.offline')}
                   </span>
                 </div>
 
@@ -241,7 +253,7 @@ export function RosterPanel({
                                 }}
                                 className="rounded border border-sky-500/40 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300 hover:bg-sky-500/25"
                               >
-                                Adopt
+                                {t('roster.adopt')}
                               </button>
                             )}
                           </div>

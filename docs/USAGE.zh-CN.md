@@ -106,7 +106,104 @@ Matrix 会为受管会话启用 `window-size latest` 与 `aggressive-resize on`�
 
 ---
 
-## 5. 原生 Agent 适配器与日志投影
+## 5. `tmux` 配置与日常使用方式
+
+Matrix 在每台被纳管的机器上均以 `tmux` 作为持久化会话容器。下面整理了 `tmux` 的安装、推荐配置、多 Socket 隔离方式及日常协作命令。
+
+### 安装 `tmux`
+
+```bash
+# macOS (Homebrew)
+brew install tmux
+
+# Ubuntu / Debian
+sudo apt update && sudo apt install -y tmux
+
+# Fedora / RHEL
+sudo dnf install -y tmux
+```
+
+### 推荐 `~/.tmux.conf` 配置
+
+Matrix 创建或接管会话时会自动写入 `window-size latest`、`aggressive-resize on` 以及 `@agent_hub_managed`、`@agent_hub_kind`、`@agent_hub_id` 用户选项。建议在宿主机 `~/.tmux.conf` 中补充以下基础配置，让本地终端与 Web Terminal（`xterm.js`）体验一致：
+
+```tmux
+# 开启真彩色与现代终端能力（与 xterm.js 完美兼容）
+set -g default-terminal "tmux-256color"
+set -ag terminal-overrides ",xterm-256color:RGB"
+
+# 增大历史回滚行数，方便查看长任务输出
+set -g history-limit 50000
+
+# 开启鼠标滚轮浏览、面板点击与拖拽
+set -g mouse on
+
+# 消除 Esc 按键延迟（Vim / Claude Code / 交互式 CLI 必备）
+set -sg escape-time 10
+
+# 多端自适应窗口大小（手机 + 桌面浏览器 + 本地终端并存不互相挤压）
+set -g window-size latest
+setw -g aggressive-resize on
+
+# 可选：进程意外退出时保留面板现场便于排错
+# setw -g remain-on-exit on
+```
+
+保存后重新加载配置：
+
+```bash
+tmux source-file ~/.tmux.conf
+```
+
+### 默认 Socket 与独立 Socket（`--tmux-socket`）
+
+- **默认 Socket（绝大多数场景推荐）**：启动 `hub start` 或 `node start` 时不传 `--tmux-socket`。Matrix 会自动扫描当前系统用户默认 `tmux` 服务下的全部会话，你在本地终端、VS Code 或 SSH 中创建的会话都会自动出现在看板中。
+- **独立 Socket（`-L <名称>`）**：若希望把 Matrix 管理的 Agent 会话与你个人的日常 `tmux` 完全隔离开，可在启动 Node 时指定 `--tmux-socket`：
+  ```bash
+  node packages/cli/dist/index.js node start \
+    --hub wss://hub.example.com/ws/node \
+    --node-id node_xxxxxxxx \
+    --token <secret-token> \
+    --tmux-socket matrix
+  ```
+  之后在本机终端查看或挂载这些隔离会话时，需带上相同的 `-L matrix` 参数：
+  ```bash
+  tmux -L matrix ls
+  tmux -L matrix attach -t <会话名>
+  ```
+
+### 本地手动启动 `tmux` 并在 Matrix 中接管
+
+除了在 Web 界面点「新建」，你也可以直接在宿主机或 SSH 终端里启动 `tmux` 会话，Matrix 会在 2 秒内自动发现：
+
+```bash
+# 后台启动一个 Claude Code 会话
+tmux new-session -d -s feat-auth -c ~/projects/my-repo "claude"
+
+# 或后台启动一个 DeepSeek Harness (dsh) 会话
+tmux new-session -d -s perf-tune -c ~/projects/my-repo "dsh"
+
+# 或新建交互式 Shell 会话后再在里面手动启动工具
+tmux new-session -s debug-api -c ~/projects/my-repo
+```
+
+随后在 Matrix 左侧员工看板找到该会话并点击 **接管（Adopt）**，即可标记为受管会话（`@agent_hub_managed=1`）。
+
+### 日常 `tmux` 常用操作速查
+
+| 场景 | 命令 / 快捷键 |
+|---|---|
+| 查看本机全部会话 | `tmux ls`（独立 socket 则为 `tmux -L <socket> ls`） |
+| 本地终端挂载到 Matrix 会话 | `tmux attach -t <会话名>` |
+| 脱离本地终端（**保持 Agent 继续运行**） | 按 `Ctrl+b`，松开后再按 `d` |
+| 从命令行终止会话 | `tmux kill-session -t <会话名>` |
+| 查看 Matrix 写入的会话元数据 | `tmux show-options -t <会话名> \| grep @agent_hub` |
+
+> **注意（系统用户一致）**：`tmux` 的 socket 文件按 Linux/macOS 用户隔离（`/tmp/tmux-<uid>/...`）。请务必使用与你日常运行 `tmux` 及 `~/.claude` / `~/.dsh` **相同的系统用户**启动 `hub` 或 `node` 进程；不要用 `root` 跑 Node 守护进程去管理普通用户的 `tmux` 会话。
+
+---
+
+## 6. 原生 Agent 适配器与日志投影
 
 ### Claude Code
 Matrix 自动将每个 `tmux` pane 的进程树关联到 `~/.claude/sessions/<pid>.json`，并按字节偏移增量追踪 `~/.claude/projects/<encoded-cwd>/<sessionId>.jsonl`：
@@ -123,7 +220,11 @@ Matrix 自动关联 `dsh` 进程与 `$DSH_HOME/sessions/--<projectKey(cwd)>--/<s
 
 ---
 
-## 6. 工作区三大视图
+## 7. 工作区三大视图与界面偏好
+
+### 中英文切换与配色主题
+- 在登录页右上角、工作区顶栏或移动端左侧看板顶栏，可随时一键切换 **简体中文（`中文`）** 与 **English（`EN`）**。
+- 内置 4 套配色主题：**极夜蓝（Midnight Sky）**、**矩阵绿（Matrix Emerald）**、**星云紫（Nebula Violet）**、**清爽白（Daylight）**，切换时页面与 `xterm.js` 实时终端配色会同步更新（无需断连 `tmux`），并自动持久化到浏览器 `localStorage`。
 
 ### Chat Console（结构化对话）
 - 安全发送单行或多行提示词（多行文本自动使用 `tmux load-buffer` + `paste-buffer -p` 括号粘贴模式，保留换行且不会误触发提前提交）。
@@ -141,7 +242,7 @@ Matrix 自动关联 `dsh` 进程与 `$DSH_HOME/sessions/--<projectKey(cwd)>--/<s
 
 ---
 
-## 7. 接入远程工作机
+## 8. 接入远程工作机
 
 1. 在 Hub 侧（Web UI **Nodes** 弹窗或命令行）生成配对凭据：
    ```bash

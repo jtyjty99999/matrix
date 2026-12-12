@@ -3,6 +3,8 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import { RefreshCw } from 'lucide-react';
 import { apiClient, buildWsUrl } from '../../api/client.js';
+import { usePreferences } from '../../preferences/context.js';
+import type { TranslationKey } from '../../preferences/translations.js';
 
 interface WebTerminalProps {
   readonly sessionId: string;
@@ -21,6 +23,7 @@ const QUICK_KEYS: ReadonlyArray<{ readonly label: string; readonly data: string 
 ];
 
 export function WebTerminal({ sessionId, active }: WebTerminalProps) {
+  const { themeMeta, t } = usePreferences();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -38,12 +41,7 @@ export function WebTerminal({ sessionId, active }: WebTerminalProps) {
       cursorBlink: true,
       fontSize: 13,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-      theme: {
-        background: '#090c12',
-        foreground: '#e2e8f0',
-        cursor: '#38bdf8',
-        selectionBackground: 'rgba(56, 189, 248, 0.3)',
-      },
+      theme: themeMeta.terminal,
       scrollback: 5000,
     });
     const fitAddon = new FitAddon();
@@ -145,6 +143,12 @@ export function WebTerminal({ sessionId, active }: WebTerminalProps) {
   }, [sessionId, reconnectSeq]);
 
   useEffect(() => {
+    if (termRef.current) {
+      termRef.current.options.theme = themeMeta.terminal;
+    }
+  }, [themeMeta]);
+
+  useEffect(() => {
     if (active && fitRef.current && termRef.current) {
       fitRef.current.fit();
       if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -193,16 +197,16 @@ export function WebTerminal({ sessionId, active }: WebTerminalProps) {
                   : 'text-rose-400'
             }
           >
-            {status}
+            {t(`terminal.${status}` as TranslationKey)}
           </span>
           <button
             type="button"
             onClick={() => setReconnectSeq((n) => n + 1)}
-            title="Reattach to tmux"
+            title={t('terminal.reattachTitle')}
             className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2 py-1 text-slate-300 hover:bg-slate-800"
           >
             <RefreshCw className="h-3 w-3" />
-            <span>Reattach</span>
+            <span>{t('terminal.reattach')}</span>
           </button>
         </div>
       </div>

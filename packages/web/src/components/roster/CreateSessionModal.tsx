@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import type { AgentKind, CreateSessionInput, NodeSummary } from '@agent-hub/shared';
+import { usePreferences } from '../../preferences/context.js';
+import type { TranslationKey } from '../../preferences/translations.js';
 
 interface CreateSessionModalProps {
   readonly nodes: readonly NodeSummary[];
@@ -10,16 +12,18 @@ interface CreateSessionModalProps {
 
 const AGENT_PRESETS: ReadonlyArray<{
   readonly kind: AgentKind;
-  readonly label: string;
+  readonly label?: string;
+  readonly labelKey?: TranslationKey;
   readonly defaultCmd: string;
 }> = [
   { kind: 'claude', label: 'Claude Code', defaultCmd: 'claude' },
   { kind: 'dsh', label: 'DeepSeek Harness (dsh)', defaultCmd: 'dsh' },
-  { kind: 'generic', label: 'Generic Shell / CLI', defaultCmd: '' },
-  { kind: 'daemon', label: 'Background Daemon', defaultCmd: '' },
+  { kind: 'generic', labelKey: 'create.presetGeneric', defaultCmd: '' },
+  { kind: 'daemon', labelKey: 'create.presetDaemon', defaultCmd: '' },
 ];
 
 export function CreateSessionModal({ nodes, onClose, onCreate }: CreateSessionModalProps) {
+  const { t } = usePreferences();
   const onlineNodes = nodes.filter((n) => n.status === 'online');
   const [nodeId, setNodeId] = useState(onlineNodes[0]?.id ?? nodes[0]?.id ?? 'local');
   const [name, setName] = useState('');
@@ -73,7 +77,7 @@ export function CreateSessionModal({ nodes, onClose, onCreate }: CreateSessionMo
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
       <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-[#121722] shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
-          <h2 className="text-base font-semibold text-slate-100">Launch New Agent Session</h2>
+          <h2 className="text-base font-semibold text-slate-100">{t('create.title')}</h2>
           <button
             type="button"
             onClick={onClose}
@@ -92,7 +96,7 @@ export function CreateSessionModal({ nodes, onClose, onCreate }: CreateSessionMo
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block space-y-1 text-xs">
-              <span className="text-slate-400">Target Machine (Node)</span>
+              <span className="text-slate-400">{t('create.targetNode')}</span>
               <select
                 value={nodeId}
                 onChange={(e) => setNodeId(e.target.value)}
@@ -100,14 +104,14 @@ export function CreateSessionModal({ nodes, onClose, onCreate }: CreateSessionMo
               >
                 {nodes.map((n) => (
                   <option key={n.id} value={n.id} disabled={n.status !== 'online'}>
-                    {n.name} ({n.status})
+                    {n.name} ({n.status === 'online' ? t('roster.online') : t('roster.offline')})
                   </option>
                 ))}
               </select>
             </label>
 
             <label className="block space-y-1 text-xs">
-              <span className="text-slate-400">Agent Runtime</span>
+              <span className="text-slate-400">{t('create.runtime')}</span>
               <select
                 value={agentKind}
                 onChange={(e) => handleSelectKind(e.target.value as AgentKind)}
@@ -115,7 +119,7 @@ export function CreateSessionModal({ nodes, onClose, onCreate }: CreateSessionMo
               >
                 {AGENT_PRESETS.map((p) => (
                   <option key={p.kind} value={p.kind}>
-                    {p.label}
+                    {p.labelKey ? t(p.labelKey) : p.label}
                   </option>
                 ))}
               </select>
@@ -124,7 +128,7 @@ export function CreateSessionModal({ nodes, onClose, onCreate }: CreateSessionMo
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block space-y-1 text-xs">
-              <span className="text-slate-400">tmux Session Name *</span>
+              <span className="text-slate-400">{t('create.sessionName')}</span>
               <input
                 type="text"
                 required
@@ -138,19 +142,19 @@ export function CreateSessionModal({ nodes, onClose, onCreate }: CreateSessionMo
             </label>
 
             <label className="block space-y-1 text-xs">
-              <span className="text-slate-400">Display Name (optional)</span>
+              <span className="text-slate-400">{t('create.displayName')}</span>
               <input
                 type="text"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Auth Engineer"
+                placeholder={t('create.displayNamePlaceholder')}
                 className="w-full rounded-lg border border-slate-700 bg-[#0b0e14] px-3 py-2 text-sm text-slate-100 outline-none focus:border-sky-500"
               />
             </label>
           </div>
 
           <label className="block space-y-1 text-xs">
-            <span className="text-slate-400">Working Directory (absolute path on Node) *</span>
+            <span className="text-slate-400">{t('create.cwd')}</span>
             <input
               type="text"
               required
@@ -163,7 +167,7 @@ export function CreateSessionModal({ nodes, onClose, onCreate }: CreateSessionMo
           </label>
 
           <label className="block space-y-1 text-xs">
-            <span className="text-slate-400">Startup Command (leave blank for shell)</span>
+            <span className="text-slate-400">{t('create.command')}</span>
             <input
               type="text"
               value={command}
@@ -183,7 +187,7 @@ export function CreateSessionModal({ nodes, onClose, onCreate }: CreateSessionMo
                 onChange={(e) => setUseWorktree(e.target.checked)}
                 className="rounded border-slate-600 bg-slate-900 text-sky-500"
               />
-              <span>Isolate in a new Git Worktree branch</span>
+              <span>{t('create.worktree')}</span>
             </label>
             {useWorktree && (
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -212,7 +216,7 @@ export function CreateSessionModal({ nodes, onClose, onCreate }: CreateSessionMo
               onClick={onClose}
               className="rounded-lg border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
             >
-              Cancel
+              {t('create.cancel')}
             </button>
             <button
               type="submit"
@@ -220,7 +224,7 @@ export function CreateSessionModal({ nodes, onClose, onCreate }: CreateSessionMo
               data-testid="create-session-submit"
               className="rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
             >
-              {submitting ? 'Launching…' : 'Launch in tmux'}
+              {submitting ? t('create.submitting') : t('create.submit')}
             </button>
           </div>
         </form>

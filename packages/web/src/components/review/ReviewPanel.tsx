@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { FolderTree, GitCompare, Globe } from 'lucide-react';
+import { usePreferences } from '../../preferences/context.js';
 import { FilesTab } from './FilesTab.js';
 import { GitDiffTab } from './GitDiffTab.js';
 import { PreviewTab } from './PreviewTab.js';
@@ -19,6 +20,7 @@ export function ReviewPanel({
   active = true,
   onSendReviewToChat,
 }: ReviewPanelProps) {
+  const { t } = usePreferences();
   const [subTab, setSubTab] = useState<ReviewSubTab>('diff');
 
   return (
@@ -26,9 +28,9 @@ export function ReviewPanel({
       <div className="flex items-center gap-1 border-b border-slate-800/80 bg-[#0d111a] px-3 py-1.5">
         {(
           [
-            ['diff', 'Changed Files', GitCompare],
-            ['files', 'File Explorer', FolderTree],
-            ['preview', 'Live Preview', Globe],
+            ['diff', t('review.diff'), GitCompare],
+            ['files', t('review.files'), FolderTree],
+            ['preview', t('review.preview'), Globe],
           ] as const
         ).map(([id, label, Icon]) => (
           <button

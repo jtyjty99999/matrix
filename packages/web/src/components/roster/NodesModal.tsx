@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Check, Copy, Plus, Server, Trash2, X } from 'lucide-react';
 import type { NodeSummary } from '@agent-hub/shared';
+import { usePreferences } from '../../preferences/context.js';
 import { formatRelativeTime } from '../../utils/format.js';
 
 interface NodesModalProps {
@@ -11,6 +12,7 @@ interface NodesModalProps {
 }
 
 export function NodesModal({ nodes, onClose, onPairNode, onDeleteNode }: NodesModalProps) {
+  const { t } = usePreferences();
   const [newName, setNewName] = useState('');
   const [pairingResult, setPairingResult] = useState<{
     readonly nodeId: string;
@@ -56,7 +58,7 @@ export function NodesModal({ nodes, onClose, onPairNode, onDeleteNode }: NodesMo
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
           <div className="flex items-center gap-2">
             <Server className="h-4 w-4 text-sky-400" />
-            <h2 className="text-base font-semibold text-slate-100">Connected Machines (Nodes)</h2>
+            <h2 className="text-base font-semibold text-slate-100">{t('nodes.title')}</h2>
           </div>
           <button
             type="button"
@@ -79,7 +81,7 @@ export function NodesModal({ nodes, onClose, onPairNode, onDeleteNode }: NodesMo
               type="text"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="New remote machine name (e.g. gpu-server-01)"
+              placeholder={t('nodes.placeholder')}
               className="flex-1 rounded-lg border border-slate-700 bg-[#0b0e14] px-3 py-2 text-xs text-slate-100 outline-none focus:border-sky-500"
             />
             <button
@@ -87,21 +89,21 @@ export function NodesModal({ nodes, onClose, onPairNode, onDeleteNode }: NodesMo
               className="inline-flex items-center gap-1 rounded-lg bg-sky-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Pair Node</span>
+              <span>{t('nodes.pair')}</span>
             </button>
           </form>
 
           {pairingResult && (
             <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 space-y-2">
               <div className="flex items-center justify-between text-xs font-medium text-emerald-300">
-                <span>One-time pairing token created (copy now — shown once)</span>
+                <span>{t('nodes.tokenNotice')}</span>
                 <button
                   type="button"
                   onClick={() => void handleCopy()}
                   className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2 py-0.5 text-[11px] text-emerald-200 hover:bg-emerald-500/30"
                 >
                   {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                  <span>{copied ? 'Copied' : 'Copy'}</span>
+                  <span>{copied ? t('nodes.copied') : t('nodes.copy')}</span>
                 </button>
               </div>
               <pre className="overflow-x-auto rounded-lg bg-[#090c12] p-2.5 font-mono text-[11px] text-slate-200">
@@ -129,15 +131,17 @@ export function NodesModal({ nodes, onClose, onPairNode, onDeleteNode }: NodesMo
                     </span>
                   </div>
                   <div className="mt-0.5 font-mono text-[11px] text-slate-500">
-                    {node.id} · {node.os ?? 'unknown OS'} ·{' '}
-                    {node.lastSeenAt ? `seen ${formatRelativeTime(node.lastSeenAt)}` : 'never seen'}
+                    {node.id} · {node.os ?? t('nodes.unknownOs')} ·{' '}
+                    {node.lastSeenAt
+                      ? `${t('nodes.seen')} ${formatRelativeTime(node.lastSeenAt)}`
+                      : t('nodes.neverSeen')}
                   </div>
                 </div>
                 {node.kind === 'remote' && (
                   <button
                     type="button"
                     onClick={() => void onDeleteNode(node.id)}
-                    title="Revoke & remove node"
+                    title={t('nodes.revokeTitle')}
                     className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-300"
                   >
                     <Trash2 className="h-4 w-4" />

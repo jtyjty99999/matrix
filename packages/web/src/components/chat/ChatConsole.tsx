@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { SessionAction, SessionSummary, TimelineItem } from '@agent-hub/shared';
+import { usePreferences } from '../../preferences/context.js';
 import { formatRelativeTime, renderSafeMarkdown } from '../../utils/format.js';
 
 interface ChatConsoleProps {
@@ -65,6 +66,7 @@ export function ChatConsole({
   onSendInput,
   onSendAction,
 }: ChatConsoleProps) {
+  const { t } = usePreferences();
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -109,8 +111,8 @@ export function ChatConsole({
           <div className="flex items-center gap-2 text-xs text-amber-200">
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
             <span>
-              <strong>Waiting for approval:</strong>{' '}
-              {session.meta.lastSnippet ?? 'Agent requested permission to proceed'}
+              <strong>{t('chat.waitingApproval')}</strong>{' '}
+              {session.meta.lastSnippet ?? t('chat.approvalFallback')}
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -120,7 +122,7 @@ export function ChatConsole({
               className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
             >
               <Check className="h-3.5 w-3.5" />
-              <span>Approve</span>
+              <span>{t('chat.approve')}</span>
             </button>
             <button
               type="button"
@@ -128,7 +130,7 @@ export function ChatConsole({
               className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
             >
               <X className="h-3.5 w-3.5" />
-              <span>Deny</span>
+              <span>{t('chat.deny')}</span>
             </button>
           </div>
         </div>
@@ -138,10 +140,11 @@ export function ChatConsole({
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
         {items.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-center text-xs text-slate-500">
-            <p className="text-sm font-medium text-slate-300">No structured messages yet</p>
+            <p className="text-sm font-medium text-slate-300">{t('chat.emptyTitle')}</p>
             <p className="mt-1 max-w-sm">
-              Send a prompt below or switch to the <strong className="text-slate-300">Terminal</strong>{' '}
-              tab to interact directly with the live tmux pane.
+              {t('chat.emptyBodyPrefix')}{' '}
+              <strong className="text-slate-300">{t('tabs.terminal')}</strong>{' '}
+              {t('chat.emptyBodySuffix')}
             </p>
           </div>
         ) : (
@@ -180,8 +183,8 @@ export function ChatConsole({
                   <CollapsibleCard
                     key={item.id}
                     icon={<Brain className="h-3.5 w-3.5 text-violet-400" />}
-                    title="Reasoning"
-                    badge={`${item.text.length} chars`}
+                    title={t('chat.reasoning')}
+                    badge={`${item.text.length} ${t('chat.chars')}`}
                   >
                     <pre className="whitespace-pre-wrap font-mono text-xs text-slate-400">
                       {item.text}
@@ -206,7 +209,7 @@ export function ChatConsole({
                     {inputStr && (
                       <div className="mb-2">
                         <div className="mb-1 text-[10px] font-semibold uppercase text-slate-500">
-                          Input
+                          {t('chat.input')}
                         </div>
                         <pre className="max-h-48 overflow-auto rounded bg-[#090c12] p-2 font-mono text-[11px] text-slate-300">
                           {inputStr}
@@ -216,7 +219,7 @@ export function ChatConsole({
                     {item.output && (
                       <div>
                         <div className="mb-1 text-[10px] font-semibold uppercase text-slate-500">
-                          Output
+                          {t('chat.output')}
                         </div>
                         <pre className="max-h-56 overflow-auto rounded bg-[#090c12] p-2 font-mono text-[11px] text-slate-300">
                           {item.output}
@@ -234,7 +237,7 @@ export function ChatConsole({
                     className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200"
                   >
                     <span className="font-semibold uppercase">
-                      Approval ({item.source} · {item.toolName}):{' '}
+                      {t('chat.approvalLabel')} ({item.source} · {item.toolName}):{' '}
                     </span>
                     {item.summary}
                   </div>
@@ -253,7 +256,8 @@ export function ChatConsole({
               case 'usage_summary':
                 return (
                   <div key={item.id} className="text-center font-mono text-[10px] text-slate-500">
-                    Usage: {item.inputTokens} in · {item.outputTokens} out
+                    {t('chat.usage')} {item.inputTokens} {t('chat.in')} · {item.outputTokens}{' '}
+                    {t('chat.out')}
                   </div>
                 );
             }
@@ -278,7 +282,7 @@ export function ChatConsole({
                 void submitPrompt();
               }
             }}
-            placeholder="Send prompt to tmux agent (Ctrl/⌘ + Enter to send)…"
+            placeholder={t('chat.placeholder')}
             data-testid="chat-input"
             className="flex-1 resize-none rounded-xl border border-slate-700/90 bg-[#0b0e14] px-3 py-2 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-sky-500"
           />
@@ -290,16 +294,16 @@ export function ChatConsole({
               className="inline-flex items-center justify-center gap-1 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-40"
             >
               <Send className="h-3.5 w-3.5" />
-              <span>Send</span>
+              <span>{t('chat.send')}</span>
             </button>
             <button
               type="button"
               onClick={() => void onSendAction({ kind: 'interrupt' })}
-              title="Send Ctrl+C Interrupt"
+              title={t('chat.stopTitle')}
               className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20"
             >
               <Square className="h-3 w-3" />
-              <span>Stop</span>
+              <span>{t('chat.stop')}</span>
             </button>
           </div>
         </div>

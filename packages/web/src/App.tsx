@@ -18,6 +18,7 @@ import {
 } from '@agent-hub/shared';
 import { apiClient, EventsWsClient, type AuthUser } from './api/client.js';
 import { ChatConsole } from './components/chat/ChatConsole.js';
+import { PreferencesBar } from './components/common/PreferencesBar.js';
 import { AgentBadge, StatusPill } from './components/common/StatusPill.js';
 import { ReviewPanel } from './components/review/ReviewPanel.js';
 import { CreateSessionModal } from './components/roster/CreateSessionModal.js';
@@ -25,11 +26,13 @@ import { NodesModal } from './components/roster/NodesModal.js';
 import { RosterPanel } from './components/roster/RosterPanel.js';
 import { WebTerminal } from './components/terminal/WebTerminal.js';
 import { LoginPage } from './pages/LoginPage.js';
+import { usePreferences } from './preferences/context.js';
 import { getDisplayTitle } from './utils/format.js';
 
 type WorkspaceTab = 'chat' | 'terminal' | 'review';
 
 export function App() {
+  const { t } = usePreferences();
   const [authChecked, setAuthChecked] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [nodes, setNodes] = useState<NodeSummary[]>([]);
@@ -199,7 +202,7 @@ export function App() {
   if (!authChecked) {
     return (
       <div className="flex h-full items-center justify-center bg-[#0b0e14] text-xs text-slate-400">
-        Loading Agent Hub…
+        {t('app.loading')}
       </div>
     );
   }
@@ -273,9 +276,9 @@ export function App() {
                 <div className="hidden sm:flex items-center rounded-lg border border-slate-800 bg-[#090c12] p-0.5">
                   {(
                     [
-                      ['chat', 'Chat', MessageSquare],
-                      ['terminal', 'Terminal', TerminalIcon],
-                      ['review', 'Review & Files', FolderGit2],
+                      ['chat', t('tabs.chat'), MessageSquare],
+                      ['terminal', t('tabs.terminal'), TerminalIcon],
+                      ['review', t('tabs.review'), FolderGit2],
                     ] as const
                   ).map(([tab, label, Icon]) => (
                     <button
@@ -295,10 +298,12 @@ export function App() {
                   ))}
                 </div>
 
+                <PreferencesBar compact />
+
                 <button
                   type="button"
                   onClick={() => void handleKillSession()}
-                  title="Kill tmux session"
+                  title={t('app.killSession')}
                   className="rounded-lg border border-slate-800 p-1.5 text-slate-400 hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
                 >
                   <Trash2 className="h-4 w-4" />
@@ -306,7 +311,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => void apiClient.logout().then(() => setUser(null))}
-                  title="Sign out"
+                  title={t('app.signOut')}
                   className="rounded-lg border border-slate-800 p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
                 >
                   <LogOut className="h-4 w-4" />
@@ -343,9 +348,9 @@ export function App() {
             <nav className="flex sm:hidden items-center justify-around border-t border-slate-800 bg-[#0d111a] py-1.5">
               {(
                 [
-                  ['chat', 'Chat', MessageSquare],
-                  ['terminal', 'Terminal', TerminalIcon],
-                  ['review', 'Review', FolderGit2],
+                  ['chat', t('tabs.chat'), MessageSquare],
+                  ['terminal', t('tabs.terminal'), TerminalIcon],
+                  ['review', t('tabs.reviewShort'), FolderGit2],
                 ] as const
               ).map(([tab, label, Icon]) => (
                 <button
@@ -364,32 +369,31 @@ export function App() {
           </>
         ) : (
           <div className="flex h-full flex-col">
-            <div className="flex justify-end border-b border-slate-800/80 bg-[#0d111a] px-4 py-2.5">
+            <div className="flex items-center justify-end gap-2 border-b border-slate-800/80 bg-[#0d111a] px-4 py-2.5">
+              <PreferencesBar />
               <button
                 type="button"
                 onClick={() => void apiClient.logout().then(() => setUser(null))}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 px-2.5 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white"
               >
                 <LogOut className="h-3.5 w-3.5" />
-                <span>Sign out ({user.username})</span>
+                <span>
+                  {t('app.signOut')} ({user.username})
+                </span>
               </button>
             </div>
             <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-              <h2 className="text-lg font-semibold text-slate-200">
-                Select an Agent Employee from the Roster
-              </h2>
+              <h2 className="text-lg font-semibold text-slate-200">{t('app.emptyTitle')}</h2>
               <p className="mt-2 max-w-md text-xs leading-relaxed text-slate-400">
-                Every session runs inside a durable <code className="text-sky-300">tmux</code>{' '}
-                container on its host machine. Inspect structured chat timelines, attach to the
-                live terminal, review Git diffs, or preview running web apps — from desktop or
-                phone.
+                {t('app.emptyBodyPrefix')} <code className="text-sky-300">tmux</code>{' '}
+                {t('app.emptyBodySuffix')}
               </p>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(true)}
                 className="mt-5 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400"
               >
-                Launch New Agent Session
+                {t('app.launchNew')}
               </button>
             </div>
           </div>

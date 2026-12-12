@@ -1,5 +1,9 @@
 # Matrix — Multi-Machine Coding Agent Session Manager
 
+<p align="center">
+  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a>
+</p>
+
 > **The PI / Tech Lead console for your 24/7 coding-agent fleet.**  
 > Orchestrate, converse with, review, and live-preview long-lived **Claude Code**, **DeepSeek Harness (`dsh`)**, generic CLI agents, and background daemons across every machine — from desktop or phone.
 
@@ -8,8 +12,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-0EA5E9.svg)](#license)
 
 - **Official Website**: [`site/`](./site/index.html) (GitHub Pages ready at `https://jtyjty99999.github.io/matrix/`)
-- **Usage Guide**: [`docs/USAGE.md`](./docs/USAGE.md)
-- **Public Deployment & Security Guide**: [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md)
+- **Usage Guide**: [`docs/USAGE.md`](./docs/USAGE.md) ([简体中文](./docs/USAGE.zh-CN.md))
+- **Public Deployment & Security Guide**: [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md) ([简体中文](./docs/DEPLOYMENT.zh-CN.md))
 - **Changelog**: [`CHANGELOG.md`](./CHANGELOG.md)
 - **Roadmap**: [`ROADMAP.md`](./ROADMAP.md)
 

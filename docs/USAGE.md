@@ -1,5 +1,7 @@
 # Matrix Usage Guide
 
+> **English** · [简体中文](./USAGE.zh-CN.md)
+
 This guide covers day-to-day operation of **Matrix (Agent Hub)**: installing, configuring, managing multi-machine `tmux` agent sessions, wiring up **Claude Code** and **DeepSeek Harness (`dsh`)**, reviewing diffs, and previewing web apps.
 
 ---

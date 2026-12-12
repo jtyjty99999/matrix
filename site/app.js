@@ -50,6 +50,8 @@
       'road.eyebrow': 'Roadmap',
       'road.title': 'Where Matrix Is Headed',
       'road.sub': 'Designed with an append-only EventBus and clean adapter interfaces for rapid ecosystem expansion.',
+      'footer.usage': 'Usage Guide',
+      'footer.deploy': 'Deployment',
     },
     zh: {
       'nav.features': '核心特性',
@@ -101,6 +103,8 @@
       'road.eyebrow': '发展路线',
       'road.title': '下一步演进方向',
       'road.sub': '基于 Hub 内置的事件总线与统一适配器接口，平滑扩展 IM 联动、多 Agent 编排与团队协作。',
+      'footer.usage': '使用指南',
+      'footer.deploy': '公网部署',
     },
   };
 
@@ -113,6 +117,12 @@
       const key = el.getAttribute('data-i18n');
       if (key && dict[key]) {
         el.textContent = dict[key];
+      }
+    });
+    document.querySelectorAll('[data-href-en][data-href-zh]').forEach((el) => {
+      const nextHref = el.getAttribute(lang === 'en' ? 'data-href-en' : 'data-href-zh');
+      if (nextHref) {
+        el.setAttribute('href', nextHref);
       }
     });
     const toggle = document.getElementById('lang-toggle');

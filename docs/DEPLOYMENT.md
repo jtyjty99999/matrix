@@ -1,5 +1,7 @@
 # Matrix Public Deployment & Security Guide
 
+> **English** · [简体中文](./DEPLOYMENT.zh-CN.md)
+
 Matrix is built from day one to be safely reachable over the **public internet** (from your laptop, iPad, or phone) while keeping every remote worker machine behind NAT with **zero inbound ports**.
 
 ---

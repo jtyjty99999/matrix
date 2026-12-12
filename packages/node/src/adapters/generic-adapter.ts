@@ -10,10 +10,10 @@ const ANSI_REGEX =
   /[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><~]/g;
 
 interface GenericPaneState {
-  lastHash: string;
-  lastChangedAt: number;
-  lastLines: string[];
-  wasRunning: boolean;
+  readonly lastHash: string;
+  readonly lastChangedAt: number;
+  readonly lastLines: readonly string[];
+  readonly wasRunning: boolean;
 }
 
 export class GenericAdapter implements AgentAdapter {
@@ -31,7 +31,21 @@ export class GenericAdapter implements AgentAdapter {
     _descendants: readonly ProcessInfo[],
   ): Promise<AdapterPollResult> {
     const now = Date.now();
-    const raw = await this.tmux.capturePane(pane.paneId, 40);
+    let raw: string;
+    try {
+      raw = await this.tmux.capturePane(pane.paneId, 40);
+    } catch {
+      return {
+        matched: true,
+        agentKind: pane.agentKindHint === 'daemon' ? 'daemon' : 'generic',
+        externalSessionId: null,
+        title: null,
+        usage: null,
+        newItems: [],
+        statusSignals: [],
+      };
+    }
+
     const clean = stripAnsi(raw);
     const nonEmptyLines = clean
       .split('\n')
@@ -39,27 +53,32 @@ export class GenericAdapter implements AgentAdapter {
       .filter((l) => l.trim().length > 0);
     const hash = crypto.createHash('sha1').update(clean).digest('hex');
 
-    let state = this.states.get(sessionId);
+    const prevState = this.states.get(sessionId);
     const signals: StatusSignal[] = [];
 
-    if (!state) {
-      state = {
+    if (!prevState) {
+      this.states.set(sessionId, {
         lastHash: hash,
         lastChangedAt: now - IDLE_THRESHOLD_MS,
         lastLines: nonEmptyLines.slice(-20),
         wasRunning: false,
-      };
-      this.states.set(sessionId, state);
-    } else if (hash !== state.lastHash) {
-      state.lastHash = hash;
-      state.lastChangedAt = now;
-      state.lastLines = nonEmptyLines.slice(-20);
-      if (!state.wasRunning) {
-        state.wasRunning = true;
+      });
+    } else if (hash !== prevState.lastHash) {
+      const startedRunning = !prevState.wasRunning;
+      this.states.set(sessionId, {
+        lastHash: hash,
+        lastChangedAt: now,
+        lastLines: nonEmptyLines.slice(-20),
+        wasRunning: true,
+      });
+      if (startedRunning) {
         signals.push({ type: 'work_started', ts: now });
       }
-    } else if (state.wasRunning && now - state.lastChangedAt >= IDLE_THRESHOLD_MS) {
-      state.wasRunning = false;
+    } else if (prevState.wasRunning && now - prevState.lastChangedAt >= IDLE_THRESHOLD_MS) {
+      this.states.set(sessionId, {
+        ...prevState,
+        wasRunning: false,
+      });
       signals.push({ type: 'work_finished', ts: now });
     }
 

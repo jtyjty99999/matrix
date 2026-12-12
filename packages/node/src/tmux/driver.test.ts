@@ -101,6 +101,32 @@ describe('TmuxDriver + PtyManager real tmux integration (isolated socket)', () =
     await driver.killSession(created.tmuxSessionId);
     const panesAfterKill = await driver.listPanes();
     expect(panesAfterKill).toHaveLength(0);
+
+    // Vanished pane capture and repeated kill must not throw
+    await expect(driver.capturePane('%99999', 40)).resolves.toBe('');
+    await expect(driver.killSession(created.tmuxSessionId)).resolves.toBeUndefined();
+  });
+
+  it('returns empty string when capturing a pane that vanished while another session is alive', async () => {
+    const first = await driver.createSession(
+      { name: 'keeper', cwd: tmpDir, agentKind: 'generic' },
+      { hubSessionId: 'keeper-sess' },
+    );
+    const second = await driver.createSession(
+      { name: 'ephemeral', cwd: tmpDir, agentKind: 'generic' },
+      { hubSessionId: 'ephemeral-sess' },
+    );
+
+    const panes = await driver.listPanes();
+    const ephemeralPane = panes.find((p) => p.tmuxSessionId === second.tmuxSessionId);
+    expect(ephemeralPane).toBeDefined();
+
+    await driver.killSession(second.tmuxSessionId);
+    // Server is still running because `keeper` is alive, so tmux returns "can't find pane"
+    await expect(driver.capturePane(ephemeralPane!.paneId, 40)).resolves.toBe('');
+    await expect(driver.killSession(second.tmuxSessionId)).resolves.toBeUndefined();
+
+    await driver.killSession(first.tmuxSessionId);
   });
 });
 

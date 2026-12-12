@@ -58,7 +58,10 @@ export class TmuxDriver {
     return this.socketName ? ['-L', this.socketName] : [];
   }
 
-  private async runTmux(args: readonly string[], allowNoServer = false): Promise<string> {
+  private async runTmux(
+    args: readonly string[],
+    options: { readonly allowNoServer?: boolean; readonly allowMissingTarget?: boolean } = {},
+  ): Promise<string> {
     const fullArgs = [...this.getSocketArgs(), ...args];
     try {
       const { stdout } = await execFileAsync(this.tmuxBin, fullArgs, {
@@ -67,7 +70,10 @@ export class TmuxDriver {
       return stdout;
     } catch (error: unknown) {
       const stderr = getStderr(error);
-      if (allowNoServer && isNoServerError(stderr)) {
+      if (options.allowNoServer && isNoServerError(stderr)) {
+        return '';
+      }
+      if (options.allowMissingTarget && isTargetMissingError(stderr)) {
         return '';
       }
       throw new AppError('TMUX_ERROR', `tmux ${args[0] ?? ''} failed: ${stderr || String(error)}`);
@@ -106,7 +112,9 @@ export class TmuxDriver {
   }
 
   public async listPanes(): Promise<DiscoveredPane[]> {
-    const out = await this.runTmux(['list-panes', '-a', '-F', LIST_PANES_FORMAT], true);
+    const out = await this.runTmux(['list-panes', '-a', '-F', LIST_PANES_FORMAT], {
+      allowNoServer: true,
+    });
     return parseListPanesOutput(out);
   }
 
@@ -173,7 +181,10 @@ export class TmuxDriver {
   }
 
   public async killSession(target: string): Promise<void> {
-    await this.runTmux(['kill-session', '-t', target]);
+    await this.runTmux(['kill-session', '-t', target], {
+      allowNoServer: true,
+      allowMissingTarget: true,
+    });
   }
 
   public async sendInput(target: string, text: string, submit = true): Promise<void> {
@@ -204,7 +215,10 @@ export class TmuxDriver {
 
   public async capturePane(target: string, lines = 40): Promise<string> {
     const clamped = Math.max(10, Math.min(500, Math.floor(lines)));
-    return this.runTmux(['capture-pane', '-p', '-t', target, '-S', `-${clamped}`], true);
+    return this.runTmux(['capture-pane', '-p', '-t', target, '-S', `-${clamped}`], {
+      allowNoServer: true,
+      allowMissingTarget: true,
+    });
   }
 }
 
@@ -292,6 +306,18 @@ function isNoServerError(stderr: string): boolean {
     stderr.includes('no server running') ||
     stderr.includes('No such file or directory') ||
     stderr.includes('failed to connect to server')
+  );
+}
+
+export function isTargetMissingError(stderr: string): boolean {
+  const lower = stderr.toLowerCase();
+  return (
+    isNoServerError(stderr) ||
+    lower.includes("can't find pane") ||
+    lower.includes("can't find session") ||
+    lower.includes("can't find window") ||
+    lower.includes('session not found') ||
+    lower.includes('pane not found')
   );
 }
 

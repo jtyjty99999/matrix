@@ -26,7 +26,8 @@ import { z } from 'zod';
 import { ClaudeAdapter } from './adapters/claude-adapter.js';
 import { DshAdapter } from './adapters/dsh-adapter.js';
 import { GenericAdapter } from './adapters/generic-adapter.js';
-import { snapshotProcessTree } from './adapters/proc-tree.js';
+import { snapshotProcessTree, type ProcessInfo } from './adapters/proc-tree.js';
+import type { AdapterPollResult } from './adapters/types.js';
 import { LocalHookServer, type HookEventCallbackPayload } from './hooks/hook-server.js';
 import {
   discoverListeningPorts,
@@ -148,7 +149,10 @@ export class NodeRuntime {
     await this.pollOnce(true);
     if (!this.pollTimer && !this.stopped) {
       this.pollTimer = setInterval(() => {
-        void this.pollOnce(false);
+        void this.pollOnce(false).catch((error: unknown) => {
+          const msg = error instanceof Error ? error.message : String(error);
+          process.stderr.write(`[agent-node:${this.nodeId}] background poll failed: ${msg}\n`);
+        });
       }, this.pollIntervalMs);
       this.pollTimer.unref?.();
     }
@@ -315,7 +319,7 @@ export class NodeRuntime {
         const { sessionId } = z.object({ sessionId: z.string().min(1) }).parse(params);
         const tracked = this.requireSession(sessionId);
         await this.tmux.killSession(tracked.pane.tmuxSessionId);
-        await this.pollOnce();
+        await this.pollOnce(true);
         return { killed: true };
       }
 
@@ -507,7 +511,11 @@ export class NodeRuntime {
       return;
     }
     if (this.activePoll) {
-      await this.activePoll;
+      try {
+        await this.activePoll;
+      } catch {
+        // Prior in-flight poll failed; allow a forced refresh to proceed cleanly
+      }
       if (!forceRefresh || this.stopped) {
         return;
       }
@@ -595,12 +603,15 @@ export class NodeRuntime {
           tracked.pane = pane;
         }
 
-        let pollRes = await this.claudeAdapter.poll(sessionId, pane, descendants);
-        if (!pollRes.matched) {
-          pollRes = await this.dshAdapter.poll(sessionId, pane, descendants);
-        }
-        if (!pollRes.matched) {
-          pollRes = await this.genericAdapter.poll(sessionId, pane, descendants);
+        let pollRes: AdapterPollResult;
+        try {
+          pollRes = await this.pollPaneAdapters(sessionId, pane, descendants);
+        } catch (error: unknown) {
+          const msg = error instanceof Error ? error.message : String(error);
+          process.stderr.write(
+            `[agent-node:${this.nodeId}] poll error for pane ${pane.paneId}: ${msg}\n`,
+          );
+          continue;
         }
 
         let nextState = applyStatusSignal(tracked.statusState, {
@@ -685,8 +696,29 @@ export class NodeRuntime {
     }
 
     if (!this.stopped) {
-      await this.refreshPorts(pidToSession);
+      try {
+        await this.refreshPorts(pidToSession);
+      } catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : String(error);
+        process.stderr.write(`[agent-node:${this.nodeId}] port discovery failed: ${msg}\n`);
+      }
     }
+  }
+
+  private async pollPaneAdapters(
+    sessionId: string,
+    pane: DiscoveredPane,
+    descendants: readonly ProcessInfo[],
+  ): Promise<AdapterPollResult> {
+    const claudeRes = await this.claudeAdapter.poll(sessionId, pane, descendants);
+    if (claudeRes.matched) {
+      return claudeRes;
+    }
+    const dshRes = await this.dshAdapter.poll(sessionId, pane, descendants);
+    if (dshRes.matched) {
+      return dshRes;
+    }
+    return this.genericAdapter.poll(sessionId, pane, descendants);
   }
 
   private async refreshPorts(pidToSession?: ReadonlyMap<number, string>): Promise<void> {

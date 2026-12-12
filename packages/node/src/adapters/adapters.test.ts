@@ -248,6 +248,22 @@ describe('GenericAdapter', () => {
     const r2 = await adapter.poll('gen-1', pane, []);
     expect(r2.statusSignals.some((s) => s.type === 'work_started')).toBe(true);
   });
+
+  it('handles vanished pane errors from capturePane without throwing', async () => {
+    const fakeTmux = {
+      capturePane: async () => {
+        throw new Error("tmux capture-pane failed: can't find pane: %2");
+      },
+    } as unknown as TmuxDriver;
+
+    const adapter = new GenericAdapter(fakeTmux);
+    const pane = makePane({ agentKindHint: 'generic' });
+
+    const res = await adapter.poll('gen-vanished', pane, []);
+    expect(res.matched).toBe(true);
+    expect(res.statusSignals).toEqual([]);
+    expect(res.newItems).toEqual([]);
+  });
 });
 
 describe('LocalHookServer', () => {

@@ -189,6 +189,19 @@ tmux new-session -s debug-api -c ~/projects/my-repo
 
 Then click **Adopt** in the Matrix Roster to mark it as Hub-managed (`@agent_hub_managed=1`).
 
+### Migrating an Existing Terminal / iTerm2 Claude Session into Matrix
+
+Processes launched directly inside iTerm2, macOS Terminal, or VS Code's integrated terminal (outside `tmux`) cannot be attached by Matrix because they do not run inside a `tmux` PTY. To move an existing Claude Code conversation into Matrix without losing context:
+
+1. Find the conversation's `sessionId` (run `/status` inside Claude Code, or inspect `~/.claude/sessions/<pid>.json`).
+2. Exit the non-`tmux` Claude Code window.
+3. Click **New** in Matrix (or run `tmux new-session` locally):
+   - **Working Directory**: the same project directory
+   - **Startup Command**: `claude --resume <sessionId>`
+4. From that point on, the conversation lives durably inside `tmux` and stays accessible from desktop, mobile, and local `tmux attach`.
+
+> **Tip — Keeping personal `tmux` sessions separate**: Because Matrix connects to the default `tmux` socket by default, any existing `tmux` sessions on your machine will appear in the Roster. If you prefer a clean workspace dedicated to Matrix agents, start your Hub/Node with `--tmux-socket matrix` (and use `tmux -L matrix ...` locally).
+
 ### Daily `tmux` Quick Reference
 
 | Action | Command / Shortcut |

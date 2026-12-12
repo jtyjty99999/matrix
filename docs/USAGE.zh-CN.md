@@ -189,6 +189,19 @@ tmux new-session -s debug-api -c ~/projects/my-repo
 
 随后在 Matrix 左侧员工看板找到该会话并点击 **接管（Adopt）**，即可标记为受管会话（`@agent_hub_managed=1`）。
 
+### 将普通终端 / iTerm2 中已有的 Claude 对话迁移进 Matrix
+
+直接在 iTerm2、系统终端或 VS Code 终端中启动（未经过 `tmux`）的 `claude` / `dsh` 进程无法被 Matrix 直接接管。如果你想把某个已经在聊的 Claude Code 项目无缝「搬进」Matrix 且保留完整上下文：
+
+1. 获取该对话的 `sessionId`（在 Claude Code 中输入 `/status`，或查看 `~/.claude/sessions/<pid>.json`）。
+2. 先退出原来那个不在 `tmux` 里的终端窗口。
+3. 在 Matrix 左侧点击 **新建**（或在命令行运行 `tmux new-session`）：
+   - **工作目录**：填写原项目目录
+   - **启动命令**：填写 `claude --resume <sessionId>`
+4. 之后该对话便常驻于 `tmux` 中，随时可在桌面浏览器、手机端和本地 `tmux attach` 之间无缝切换。
+
+> **小贴士 — 避免混入平时手动开的旧 `tmux` 会话**：默认情况下 Matrix 连接系统默认的 `tmux` socket，因此本机已有的所有 `tmux` 会话都会出现在看板里。如果你希望 Matrix 只管理专属的 Agent 会话，启动时传入 `--tmux-socket matrix` 即可与个人 `tmux` 完全隔离（本地查看时对应使用 `tmux -L matrix ls` / `tmux -L matrix attach`）。
+
 ### 日常 `tmux` 常用操作速查
 
 | 场景 | 命令 / 快捷键 |

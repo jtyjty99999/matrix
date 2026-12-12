@@ -144,6 +144,8 @@ node packages/cli/dist/index.js hub start \
 
 Open **`http://127.0.0.1:7777`** in your browser and sign in.
 
+> **Access from your phone (same Wi-Fi / Tailscale)**: start with `--host 0.0.0.0 --port 7777`, then click **Phone QR** in the top bar and scan the one-tap login QR code. See [`docs/USAGE.md#8-mobile-qr-code-access`](./docs/USAGE.md#8-mobile-qr-code-access) for details.
+
 ### 3. Connect Remote Worker Machines
 
 1. Click the **Nodes** icon in the Web UI (or run `node packages/cli/dist/index.js node pair --name gpu-box-1`) to mint a one-time pairing token.

@@ -144,6 +144,8 @@ node packages/cli/dist/index.js hub start \
 
 在浏览器打开 **`http://127.0.0.1:7777`** 并登录即可开始使用。
 
+> **手机扫码访问（同一 Wi-Fi / Tailscale）**：启动时使用 `--host 0.0.0.0 --port 7777`，随后点击网页右上角 **手机扫码（Phone QR）** 即可一键免密登录。详细说明见 [`docs/USAGE.zh-CN.md`](./docs/USAGE.zh-CN.md#8-手机扫码访问mobile-qr-access)。
+
 ### 3. 接入远程工作机
 
 1. 在 Web UI 点击右上角 **Nodes** 图标（或运行 `node packages/cli/dist/index.js node pair --name gpu-box-1`）生成一次性节点配对令牌。

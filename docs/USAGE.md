@@ -309,6 +309,11 @@ You can open Matrix on your phone in seconds without typing URLs or passwords:
 
 > **Loopback warning**: If the Hub was started with `--host 127.0.0.1` and you are not behind a reverse proxy, the modal detects this automatically and displays a one-click copyable `--host 0.0.0.0` restart command.
 
+### Troubleshooting Mobile Connections
+- **Multiple interfaces / VPN active**: Matrix automatically prioritizes physical Wi-Fi / Ethernet interfaces (e.g. `en0`, `eth0`) over VPN/TUN virtual interfaces (`utun*`, `tun*`, `docker*`) and skips Clash/Surge fake-IP ranges (`198.18.0.0/15`). If your phone connects over Tailscale or a corporate VPN instead of local Wi-Fi, simply tap the corresponding **Access Address** chip in the modal.
+- **Page unreachable on phone**: Confirm your phone and Hub host are on the same Wi-Fi (not a guest network with AP isolation enabled), that the Hub was started with `--host 0.0.0.0`, and that your OS firewall allows TCP `7777`.
+- **Add to Home Screen (PWA)**: In iOS Safari (**Share → Add to Home Screen**) or Android Chrome (**Install app**), you can pin Matrix as a full-screen mobile app.
+
 ---
 
 ## 9. Connecting Remote Machines

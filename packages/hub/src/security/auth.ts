@@ -7,6 +7,7 @@ const scryptAsync = promisify(crypto.scrypt);
 export const SESSION_COOKIE_NAME = 'agent_hub_session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const WS_TICKET_TTL_MS = 30_000;
+const MOBILE_LOGIN_TOKEN_TTL_MS = 120_000;
 
 export async function hashPassword(password: string): Promise<string> {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -51,6 +52,24 @@ interface WsTicketRecord {
   readonly expiresAt: number;
 }
 
+interface MobileLoginTokenRecord {
+  readonly userId: string;
+  readonly expiresAt: number;
+}
+
+export interface LoginSessionResult {
+  readonly rawSessionToken: string;
+  readonly csrfToken: string;
+  readonly expiresAt: number;
+  readonly user: Omit<UserRecord, 'passwordHash'>;
+}
+
+export interface MobileLoginTokenResult {
+  readonly token: string;
+  readonly expiresAt: number;
+  readonly ttlSeconds: number;
+}
+
 export interface AuthenticatedContext {
   readonly user: Omit<UserRecord, 'passwordHash'>;
   readonly session: AuthSessionRecord;
@@ -59,6 +78,7 @@ export interface AuthenticatedContext {
 export class AuthService {
   private readonly db: HubDatabase;
   private readonly wsTickets = new Map<string, WsTicketRecord>();
+  private readonly mobileLoginTokens = new Map<string, MobileLoginTokenRecord>();
   private readonly allowedOrigins: ReadonlySet<string>;
 
   public constructor(db: HubDatabase, allowedOrigins: readonly string[] = []) {
@@ -86,12 +106,7 @@ export class AuthService {
     username: string,
     password: string,
     userAgent: string | null,
-  ): Promise<{
-    readonly rawSessionToken: string;
-    readonly csrfToken: string;
-    readonly expiresAt: number;
-    readonly user: Omit<UserRecord, 'passwordHash'>;
-  } | null> {
+  ): Promise<LoginSessionResult | null> {
     const user = this.db.findUserByUsername(username);
     if (!user) {
       // Constant-ish delay to avoid user enumeration timing leaks
@@ -103,6 +118,42 @@ export class AuthService {
       return null;
     }
 
+    return this.createSessionForUser(user, userAgent);
+  }
+
+  public issueMobileLoginToken(userId: string): MobileLoginTokenResult {
+    this.pruneExpiredMobileTokens();
+    const token = crypto.randomBytes(32).toString('base64url');
+    const expiresAt = Date.now() + MOBILE_LOGIN_TOKEN_TTL_MS;
+    this.mobileLoginTokens.set(token, { userId, expiresAt });
+    return {
+      token,
+      expiresAt,
+      ttlSeconds: Math.floor(MOBILE_LOGIN_TOKEN_TTL_MS / 1000),
+    };
+  }
+
+  public consumeMobileLoginToken(
+    token: string | undefined,
+    userAgent: string | null,
+  ): LoginSessionResult | null {
+    if (!token || token.length < 16) {
+      return null;
+    }
+    const record = this.mobileLoginTokens.get(token);
+    // Always delete immediately to enforce atomic single-use
+    this.mobileLoginTokens.delete(token);
+    if (!record || record.expiresAt <= Date.now()) {
+      return null;
+    }
+    const user = this.db.findUserById(record.userId);
+    if (!user) {
+      return null;
+    }
+    return this.createSessionForUser(user, userAgent);
+  }
+
+  private createSessionForUser(user: UserRecord, userAgent: string | null): LoginSessionResult {
     const now = Date.now();
     this.db.pruneExpiredAuthSessions(now);
 
@@ -229,6 +280,15 @@ export class AuthService {
     for (const [key, value] of this.wsTickets.entries()) {
       if (value.expiresAt <= now) {
         this.wsTickets.delete(key);
+      }
+    }
+  }
+
+  private pruneExpiredMobileTokens(): void {
+    const now = Date.now();
+    for (const [key, value] of this.mobileLoginTokens.entries()) {
+      if (value.expiresAt <= now) {
+        this.mobileLoginTokens.delete(key);
       }
     }
   }

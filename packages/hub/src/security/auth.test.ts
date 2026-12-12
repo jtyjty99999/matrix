@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HubDatabase } from '../db/database.js';
+import { buildMobileAccessInfo } from '../routes/mobile-access.js';
 import { AuthService, hashPassword, timingSafeEqualStr, verifyPassword } from './auth.js';
 
 describe('AuthService & crypto helpers', () => {
@@ -46,5 +47,59 @@ describe('AuthService & crypto helpers', () => {
     } finally {
       db.close();
     }
+  });
+
+  it('enforces single-use mobile login tokens and creates a valid auth session', async () => {
+    const db = new HubDatabase(':memory:');
+    try {
+      const auth = new AuthService(db);
+      const admin = await auth.ensureAdminUser('admin', 'secret');
+      const issued = auth.issueMobileLoginToken(admin.id);
+      expect(issued.token.length).toBeGreaterThanOrEqual(32);
+      expect(issued.ttlSeconds).toBe(120);
+
+      const consumed = auth.consumeMobileLoginToken(issued.token, 'MobileSafari/18');
+      expect(consumed).not.toBeNull();
+      expect(consumed!.user.username).toBe('admin');
+      expect(auth.authenticateCookie(consumed!.rawSessionToken)?.user.id).toBe(admin.id);
+
+      // Replay must fail immediately
+      expect(auth.consumeMobileLoginToken(issued.token, 'MobileSafari/18')).toBeNull();
+      expect(auth.consumeMobileLoginToken('short', 'MobileSafari/18')).toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+
+  it('discovers LAN, Tailscale, and public reverse-proxy URLs for mobile QR access', () => {
+    const mockIfaces = {
+      lo0: [{ address: '127.0.0.1', family: 'IPv4' as const, internal: true, netmask: '255.0.0.0', mac: '00:00:00:00:00:00', cidr: '127.0.0.1/8' }],
+      en0: [{ address: '192.168.1.42', family: 'IPv4' as const, internal: false, netmask: '255.255.255.0', mac: 'aa:bb:cc:dd:ee:ff', cidr: '192.168.1.42/24' }],
+      utun4: [{ address: '100.88.12.5', family: 'IPv4' as const, internal: false, netmask: '255.192.0.0', mac: '00:00:00:00:00:00', cidr: '100.88.12.5/10' }],
+    };
+
+    const lanBound = buildMobileAccessInfo({
+      listenHost: '0.0.0.0',
+      listenPort: 7777,
+      requestProtocol: 'http',
+      requestHost: '127.0.0.1:7777',
+      interfaces: mockIfaces,
+    });
+    expect(lanBound.isLoopbackOnly).toBe(false);
+    expect(lanBound.recommendedUrl).toBe('http://192.168.1.42:7777');
+    expect(lanBound.candidates.map((c) => c.kind)).toEqual(['lan', 'tailscale']);
+    expect(lanBound.candidates.every((c) => c.reachable)).toBe(true);
+
+    const loopbackProxy = buildMobileAccessInfo({
+      listenHost: '127.0.0.1',
+      listenPort: 7777,
+      requestProtocol: 'https',
+      requestHost: 'matrix.example.com',
+      interfaces: mockIfaces,
+    });
+    expect(loopbackProxy.isLoopbackOnly).toBe(true);
+    expect(loopbackProxy.isCurrentOriginReachable).toBe(true);
+    expect(loopbackProxy.recommendedUrl).toBe('https://matrix.example.com');
+    expect(loopbackProxy.candidates[0]?.kind).toBe('public');
   });
 });

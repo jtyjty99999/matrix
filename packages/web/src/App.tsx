@@ -4,6 +4,7 @@ import {
   FolderGit2,
   LogOut,
   MessageSquare,
+  QrCode,
   Terminal as TerminalIcon,
   Trash2,
 } from 'lucide-react';
@@ -18,6 +19,7 @@ import {
 } from '@agent-hub/shared';
 import { apiClient, EventsWsClient, type AuthUser } from './api/client.js';
 import { ChatConsole } from './components/chat/ChatConsole.js';
+import { MobileQrModal } from './components/common/MobileQrModal.js';
 import { PreferencesBar } from './components/common/PreferencesBar.js';
 import { AgentBadge, StatusPill } from './components/common/StatusPill.js';
 import { ReviewPanel } from './components/review/ReviewPanel.js';
@@ -43,6 +45,8 @@ export function App() {
   const [wsConnected, setWsConnected] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showNodesModal, setShowNodesModal] = useState(false);
+  const [showMobileQrModal, setShowMobileQrModal] = useState(false);
+  const [mobileLoginFailed, setMobileLoginFailed] = useState(false);
   const [draftPrefill, setDraftPrefill] = useState<string | undefined>(undefined);
   const [mobileShowWorkspace, setMobileShowWorkspace] = useState(false);
 
@@ -58,12 +62,48 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    void apiClient.me().then((res) => {
-      if (res) {
-        setUser(res.user);
+    const rawHash = window.location.hash.replace(/^#/, '');
+    const hashParams = new URLSearchParams(rawHash);
+    const mobileToken = hashParams.get('mobile_token');
+    const targetSession = hashParams.get('session');
+
+    if (mobileToken || targetSession) {
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}`,
+      );
+    }
+
+    const bootstrapAuth = async (): Promise<void> => {
+      if (mobileToken) {
+        try {
+          const res = await apiClient.mobileLogin(mobileToken);
+          setUser(res.user);
+          if (targetSession) {
+            setSelectedSessionId(targetSession);
+            setMobileShowWorkspace(true);
+          }
+          setAuthChecked(true);
+          return;
+        } catch {
+          setMobileLoginFailed(true);
+        }
+      }
+
+      const existing = await apiClient.me();
+      if (existing) {
+        setUser(existing.user);
+        setMobileLoginFailed(false);
+        if (targetSession) {
+          setSelectedSessionId(targetSession);
+          setMobileShowWorkspace(true);
+        }
       }
       setAuthChecked(true);
-    });
+    };
+
+    void bootstrapAuth();
   }, []);
 
   const handleServerEvent = useCallback((event: BrowserServerEvent) => {
@@ -210,8 +250,10 @@ export function App() {
   if (!user) {
     return (
       <LoginPage
+        initialError={mobileLoginFailed ? t('mobile.loginFailed') : null}
         onLogin={async (username, password) => {
           const res = await apiClient.login(username, password);
+          setMobileLoginFailed(false);
           setUser(res.user);
           return res;
         }}
@@ -298,7 +340,20 @@ export function App() {
                   ))}
                 </div>
 
-                <PreferencesBar compact />
+                <div className="hidden sm:flex">
+                  <PreferencesBar compact />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowMobileQrModal(true)}
+                  title={t('mobile.buttonTitle')}
+                  data-testid="open-mobile-qr"
+                  className="hidden sm:inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-800 bg-[#121722] px-2 py-1 text-[11px] font-medium text-slate-300 transition hover:border-sky-500/40 hover:text-sky-300"
+                >
+                  <QrCode className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                  <span className="hidden lg:inline">{t('mobile.button')}</span>
+                </button>
 
                 <button
                   type="button"
@@ -370,6 +425,16 @@ export function App() {
         ) : (
           <div className="flex h-full flex-col">
             <div className="flex items-center justify-end gap-2 border-b border-slate-800/80 bg-[#0d111a] px-4 py-2.5">
+              <button
+                type="button"
+                onClick={() => setShowMobileQrModal(true)}
+                title={t('mobile.buttonTitle')}
+                data-testid="open-mobile-qr"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#121722] px-2.5 py-1 text-xs font-medium text-slate-300 transition hover:border-sky-500/40 hover:text-sky-300"
+              >
+                <QrCode className="h-3.5 w-3.5 text-sky-400" />
+                <span>{t('mobile.button')}</span>
+              </button>
               <PreferencesBar />
               <button
                 type="button"
@@ -421,6 +486,13 @@ export function App() {
             await apiClient.deleteNode(nodeId);
             await loadInitialData();
           }}
+        />
+      )}
+
+      {showMobileQrModal && (
+        <MobileQrModal
+          selectedSessionId={selectedSessionId}
+          onClose={() => setShowMobileQrModal(false)}
         />
       )}
     </div>

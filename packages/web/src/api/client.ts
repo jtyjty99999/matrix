@@ -33,6 +33,29 @@ export interface AuthMeResponse {
   readonly csrfToken: string;
 }
 
+export interface MobileAccessCandidate {
+  readonly url: string;
+  readonly label: string;
+  readonly kind: 'public' | 'lan' | 'tailscale' | 'other';
+  readonly reachable: boolean;
+}
+
+export interface MobileAccessInfo {
+  readonly listenHost: string;
+  readonly listenPort: number;
+  readonly isLoopbackOnly: boolean;
+  readonly currentOrigin: string;
+  readonly isCurrentOriginReachable: boolean;
+  readonly candidates: readonly MobileAccessCandidate[];
+  readonly recommendedUrl: string;
+}
+
+export interface MobileLoginTokenResponse {
+  readonly token: string;
+  readonly expiresAt: number;
+  readonly ttlSeconds: number;
+}
+
 export class ApiClient {
   private csrfToken = '';
 
@@ -67,6 +90,20 @@ export class ApiClient {
   public async issueWsTicket(purpose: 'events' | 'terminal'): Promise<string> {
     const data = await this.request<{ ticket: string }>('POST', '/api/auth/ws-ticket', { purpose });
     return data.ticket;
+  }
+
+  public async getMobileAccessInfo(): Promise<MobileAccessInfo> {
+    return this.request<MobileAccessInfo>('GET', '/api/access/mobile-info');
+  }
+
+  public async issueMobileLoginToken(): Promise<MobileLoginTokenResponse> {
+    return this.request<MobileLoginTokenResponse>('POST', '/api/auth/mobile-token', {});
+  }
+
+  public async mobileLogin(token: string): Promise<AuthMeResponse> {
+    const data = await this.request<AuthMeResponse>('POST', '/api/auth/mobile-login', { token });
+    this.csrfToken = data.csrfToken;
+    return data;
   }
 
   public async listNodes(): Promise<NodeSummary[]> {

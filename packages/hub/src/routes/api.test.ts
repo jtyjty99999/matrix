@@ -340,6 +340,41 @@ describe('Hub REST API + embedded local Node full lifecycle', () => {
 
     eventsWs.close();
 
+    // Mobile QR access info + one-time quick login token flow
+    const mobileInfoRes = await fetch(`${baseUrl}/api/access/mobile-info`, {
+      headers: authHeaders(),
+    });
+    expect(mobileInfoRes.status).toBe(200);
+    const mobileInfoJson = (await mobileInfoRes.json()) as {
+      data: { listenHost: string; isLoopbackOnly: boolean; recommendedUrl: string };
+    };
+    expect(mobileInfoJson.data.isLoopbackOnly).toBe(true);
+    expect(mobileInfoJson.data.recommendedUrl.length).toBeGreaterThan(0);
+
+    const mobileTokRes = await fetch(`${baseUrl}/api/auth/mobile-token`, {
+      method: 'POST',
+      headers: authHeaders(true),
+    });
+    expect(mobileTokRes.status).toBe(200);
+    const mobileTokJson = (await mobileTokRes.json()) as { data: { token: string } };
+    expect(mobileTokJson.data.token.length).toBeGreaterThanOrEqual(32);
+
+    const mobileLoginRes = await fetch(`${baseUrl}/api/auth/mobile-login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: mobileTokJson.data.token }),
+    });
+    expect(mobileLoginRes.status).toBe(200);
+    expect(mobileLoginRes.headers.get('set-cookie')).toContain('agent_hub_session=');
+
+    // Replaying the consumed one-time mobile token must fail with 401
+    const mobileReplayRes = await fetch(`${baseUrl}/api/auth/mobile-login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: mobileTokJson.data.token }),
+    });
+    expect(mobileReplayRes.status).toBe(401);
+
     // Logout
     const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
       method: 'POST',

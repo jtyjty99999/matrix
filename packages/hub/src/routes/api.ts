@@ -15,6 +15,7 @@ import {
   type AuthenticatedContext,
   type AuthService,
 } from '../security/auth.js';
+import { buildMobileAccessInfo } from './mobile-access.js';
 
 export interface ApiRoutesDeps {
   readonly db: HubDatabase;
@@ -22,11 +23,16 @@ export interface ApiRoutesDeps {
   readonly registry: NodeRegistry;
   readonly secureCookies: boolean;
   readonly loginRateLimitMax?: number;
+  readonly getListenInfo?: () => { readonly host: string; readonly port: number };
 }
 
 const LoginBodySchema = z.object({
   username: z.string().min(1).max(120),
   password: z.string().min(1).max(256),
+});
+
+const MobileLoginBodySchema = z.object({
+  token: z.string().min(16).max(256),
 });
 
 const WsTicketBodySchema = z.object({
@@ -133,6 +139,60 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRoutesDeps): vo
     const body = WsTicketBodySchema.parse(req.body ?? {});
     const ticket = auth.issueWsTicket(ctx.user.id, body.purpose);
     return sendOk(reply, { ticket, purpose: body.purpose, ttlSeconds: 30 });
+  });
+
+  app.post('/api/auth/mobile-token', async (req, reply) => {
+    const ctx = requireAuth(req, auth, true);
+    const issued = auth.issueMobileLoginToken(ctx.user.id);
+    return sendOk(reply, issued);
+  });
+
+  app.post(
+    '/api/auth/mobile-login',
+    {
+      config: {
+        rateLimit: {
+          max: deps.loginRateLimitMax ?? 5,
+          timeWindow: '1 minute',
+        },
+      },
+    },
+    async (req, reply) => {
+      const body = MobileLoginBodySchema.parse(req.body);
+      const userAgent =
+        typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null;
+      const result = auth.consumeMobileLoginToken(body.token, userAgent);
+      if (!result) {
+        throw new AppError('UNAUTHORIZED', 'Invalid or expired mobile login QR token');
+      }
+
+      const isHttps = req.protocol === 'https';
+      reply.setCookie(SESSION_COOKIE_NAME, result.rawSessionToken, {
+        path: '/',
+        httpOnly: true,
+        sameSite: 'strict',
+        secure: secureCookies || isHttps,
+        expires: new Date(result.expiresAt),
+      });
+
+      return sendOk(reply, {
+        user: result.user,
+        csrfToken: result.csrfToken,
+      });
+    },
+  );
+
+  app.get('/api/access/mobile-info', async (req, reply) => {
+    requireAuth(req, auth, false);
+    const listen = deps.getListenInfo?.() ?? { host: '127.0.0.1', port: 7777 };
+    const hostHeader = typeof req.headers.host === 'string' ? req.headers.host : undefined;
+    const info = buildMobileAccessInfo({
+      listenHost: listen.host,
+      listenPort: listen.port,
+      requestProtocol: req.protocol,
+      requestHost: hostHeader,
+    });
+    return sendOk(reply, info);
   });
 
   // --- Node Routes ---

@@ -106,12 +106,18 @@ export async function createHubServer(options: CreateHubServerOptions): Promise<
     });
   });
 
+  let listenInfo: { readonly host: string; readonly port: number } = {
+    host: '127.0.0.1',
+    port: 7777,
+  };
+
   registerApiRoutes(app, {
     db,
     auth,
     registry,
     secureCookies: options.secureCookies ?? false,
     loginRateLimitMax: options.loginRateLimitMax,
+    getListenInfo: () => listenInfo,
   });
   registerWsRoutes(app, auth, registry, browserHub);
   registerPreviewProxyRoutes(app, auth, registry);
@@ -155,7 +161,12 @@ export async function createHubServer(options: CreateHubServerOptions): Promise<
       if (localNode) {
         await localNode.start();
       }
-      return app.listen({ host, port });
+      const address = await app.listen({ host, port });
+      const addrInfo = app.server.address();
+      const actualPort =
+        typeof addrInfo === 'object' && addrInfo !== null ? addrInfo.port : port;
+      listenInfo = { host, port: actualPort };
+      return address;
     },
     async stop(): Promise<void> {
       browserHub.dispose();

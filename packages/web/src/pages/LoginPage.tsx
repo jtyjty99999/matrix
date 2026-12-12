@@ -6,14 +6,15 @@ import { usePreferences } from '../preferences/context.js';
 
 interface LoginPageProps {
   readonly onLogin: (username: string, password: string) => Promise<AuthMeResponse>;
+  readonly initialError?: string | null;
 }
 
-export function LoginPage({ onLogin }: LoginPageProps) {
+export function LoginPage({ onLogin, initialError = null }: LoginPageProps) {
   const { t } = usePreferences();
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
 
   const handleSubmit = async (e: FormEvent): Promise<void> => {
     e.preventDefault();

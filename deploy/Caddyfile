@@ -1,0 +1,13 @@
+# Agent Hub — Caddy Reverse Proxy with Automatic HTTPS
+# Replace hub.example.com with your domain pointing to this server.
+# Caddy automatically terminates TLS (Let's Encrypt) and forwards WebSockets + X-Forwarded-* headers.
+
+hub.example.com {
+  encode zstd gzip
+
+  reverse_proxy 127.0.0.1:7777 {
+    header_up Host {host}
+    header_up X-Real-IP {remote_host}
+    header_up X-Forwarded-Proto {scheme}
+  }
+}

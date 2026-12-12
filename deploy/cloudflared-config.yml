@@ -1,0 +1,10 @@
+# Cloudflare Tunnel configuration for zero-open-port public access to Agent Hub
+# Usage: cloudflared tunnel --config deploy/cloudflared-config.yml run <TUNNEL_NAME>
+
+tunnel: <YOUR_TUNNEL_UUID>
+credentials-file: /etc/cloudflared/<YOUR_TUNNEL_UUID>.json
+
+ingress:
+  - hostname: hub.example.com
+    service: http://127.0.0.1:7777
+  - service: http_status:404

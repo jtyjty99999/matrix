@@ -1,0 +1,157 @@
+# Matrix Usage Guide
+
+This guide covers day-to-day operation of **Matrix (Agent Hub)**: installing, configuring, managing multi-machine `tmux` agent sessions, wiring up **Claude Code** and **DeepSeek Harness (`dsh`)**, reviewing diffs, and previewing web apps.
+
+---
+
+## 1. Prerequisites
+
+| Dependency | Requirement | Notes |
+|---|---|---|
+| **Node.js** | `>= 22.15.0` (Node 24 recommended) | Built-in `node:sqlite` and `node:zlib` Zstandard — zero native SQLite/zstd C++ builds |
+| **pnpm** | `>= 10` | Workspace package manager |
+| **tmux** | `>= 3.2` | Durable session container on every managed machine |
+| **git** | `>= 2.30` | Required for Git Diff Review and Git Worktree isolation |
+
+Verify your environment:
+
+```bash
+node -v
+pnpm -v
+tmux -V
+git --version
+```
+
+---
+
+## 2. Installation & Initial Setup
+
+```bash
+git clone https://github.com/jtyjty99999/matrix.git
+cd matrix
+pnpm install
+pnpm build
+```
+
+Initialize the Hub database and admin account (stored by default under `~/.agent-hub` with `0700` permissions):
+
+```bash
+node packages/cli/dist/index.js init \
+  --username admin \
+  --password "choose-a-strong-password"
+```
+
+> If `--password` is omitted and `AGENT_HUB_ADMIN_PASSWORD` is unset, Matrix generates a random password and prints it once during initialization.
+
+Start the Hub (includes an embedded local Node by default):
+
+```bash
+node packages/cli/dist/index.js hub start --host 127.0.0.1 --port 7777
+```
+
+Open `http://127.0.0.1:7777` in your desktop or mobile browser.
+
+---
+
+## 3. CLI & Environment Variable Reference
+
+### Commands
+
+| Command | Description |
+|---|---|
+| `agent-hub init` | Create `~/.agent-hub/hub.sqlite`, config file, and initial admin user |
+| `agent-hub hub start` | Start the central control plane (REST, WebSockets, Web UI, Preview Proxy, optional embedded local Node) |
+| `agent-hub node pair --name <name>` | Mint a remote node ID and one-time secret pairing token |
+| `agent-hub node start` | Start a remote worker daemon dialing outbound to a Hub |
+
+### `hub start` Flags & Env Vars
+
+| Flag | Environment Variable | Default | Purpose |
+|---|---|---|---|
+| `--host` | `AGENT_HUB_HOST` | `127.0.0.1` | Bind address (keep `127.0.0.1` behind Caddy/Cloudflare) |
+| `--port` | `AGENT_HUB_PORT` | `7777` | HTTP/WebSocket listen port |
+| `--data-dir` | — | `~/.agent-hub` | Directory for `hub.sqlite` and `config.json` |
+| `--no-local-node` | — | `false` | Disable embedded local Node (hub-only server mode) |
+| `--secure-cookies` | `AGENT_HUB_SECURE_COOKIES=true` | `false` | Force `Secure` cookie flag (recommended in production behind TLS) |
+| — | `AGENT_HUB_ALLOWED_ORIGINS` | same-origin | Comma-separated explicit WebSocket `Origin` allowlist |
+| — | `AGENT_HUB_ADMIN_USER` / `AGENT_HUB_ADMIN_PASSWORD` | — | Optional non-interactive bootstrap credentials |
+
+### `node start` Flags & Env Vars
+
+| Flag | Environment Variable | Purpose |
+|---|---|---|
+| `--hub` | `AGENT_HUB_WS_URL` | Hub WebSocket endpoint, e.g. `wss://hub.example.com/ws/node` |
+| `--node-id` | `AGENT_NODE_ID` | Node ID issued during pairing |
+| `--token` | `AGENT_NODE_TOKEN` | Secret token issued during pairing |
+| `--name` | — | Human-readable label shown in the Roster (defaults to `os.hostname()`) |
+| `--tmux-socket` | — | Optional isolated `tmux -L <socket>` server name |
+
+---
+
+## 4. Managing Agent Sessions
+
+### Launching a New Session
+1. Click **New** in the Employee Roster sidebar.
+2. Select the target **Machine (Node)** and **Agent Runtime** preset (`Claude Code`, `DeepSeek Harness (dsh)`, `Generic Shell / CLI`, or `Background Daemon`).
+3. Provide a `tmux` session name, optional display name, and absolute working directory (`cwd`) on that machine.
+4. *(Optional)* Check **Isolate in a new Git Worktree branch** and supply a branch name (e.g. `agent/feat-oauth`) + base ref (`HEAD`). Matrix runs `git worktree add -b <branch>` automatically so parallel agents never clobber each other's working trees.
+
+### Adopting Existing `tmux` Sessions
+Any `tmux` session already running on a connected machine appears automatically in the roster. Click **Adopt** on an unmanaged session to mark it as Hub-managed (`@agent_hub_managed=1`) without restarting or interrupting the running process.
+
+### Local Terminal Coexistence (`attach`, not `resume`)
+Because Matrix uses native `tmux` sessions with `window-size latest` and `aggressive-resize on`, you can run `tmux attach -t <name>` locally on the worker machine while simultaneously viewing the same session in Matrix Web Terminal — mobile and desktop viewports will never permanently shrink each other.
+
+---
+
+## 5. Agent Adapters & Native Transcripts
+
+### Claude Code
+Matrix correlates each tmux pane's process tree against `~/.claude/sessions/<pid>.json` and incrementally tails `~/.claude/projects/<encoded-cwd>/<sessionId>.jsonl`:
+- Renders structured Markdown responses, collapsible `thinking` blocks, paired `tool_use` / `tool_result` cards, and live token usage.
+- **Real-time Lifecycle Hooks**: Every Hub-launched session receives `AGENT_HUB_HOOK_URL` and `AGENT_HUB_HOOK_SECRET` environment variables pointing at the Node's loopback HTTP hook receiver (`127.0.0.1:<port>/hooks/claude`). You can wire Claude Code's HTTP hooks (`SessionStart`, `UserPromptSubmit`, `PermissionRequest`, `Notification`, `Stop`, `StopFailure`, `SessionEnd`) to `AGENT_HUB_HOOK_URL` for sub-second status transitions and approval alerts.
+
+### DeepSeek Harness (`dsh`)
+Matrix correlates `dsh` panes to `$DSH_HOME/sessions/--<projectKey(cwd)>--/<sessionId>/session*.jsonl.zstd` (and uncompressed `.jsonl`):
+- Incrementally decompresses concatenated Zstandard frames using Node's native `zlib.zstdDecompressSync`, with automatic retry and full-file fallback if a write is caught mid-frame.
+- Maps `turn/start`, `turn/end`, `user/message`, `assistant/message`, `text-chunks`, `reasoning-chunks`, `tool/call`, `tool/result`, `approval/asked`, `approval/decided`, and `session/title` into the unified Chat Console.
+
+### Generic CLI & Daemons
+For any arbitrary shell, test runner, or daemon, Matrix captures recent pane output via `tmux capture-pane`, strips ANSI sequences, tracks output motion (`running` vs `idle` vs `error` on pane exit), and gives you full interactive PTY control.
+
+---
+
+## 6. Workspace Tabs
+
+### Chat Console
+- Send single-line or multiline prompts safely (multiline prompts use tmux bracketed paste via `load-buffer` + `paste-buffer -p` so newlines are preserved instead of prematurely submitting).
+- Use the inline **Approve / Deny** banner whenever an agent pauses for permission, or hit **Interrupt** (`Ctrl+C`) to stop a runaway turn.
+
+### Web Terminal
+- Full `xterm.js` PTY attached directly to `tmux attach-session`.
+- Closing the browser tab or reloading detaches only the browser PTY — the `tmux` session keeps running.
+- Mobile-friendly quick-key bar provides one-tap `Ctrl+C`, `Esc`, `Tab`, `↑`, `↓`, `Enter`, `y`, and `n`.
+
+### Review & Files
+1. **Changed Files (Git Diff)**: Automatically refreshes when you open the tab. Inspect staged, unstaged, or untracked diffs, type feedback in the review box, and click **Send to Chat** to prefill a structured file-scoped prompt directly into the Chat Console.
+2. **File Explorer**: Browse directories and preview source code, Markdown, images, or sandboxed files inside the session `cwd`. Path traversal (`../`) and symlinks escaping `cwd` are strictly rejected by `realpathSync`.
+3. **Live Preview**: Lists localhost TCP ports discovered on the target Node (or lets you explicitly allow a port in `1024..65535`) and renders the app inside an embedded iframe via `/preview/:nodeId/:port/` (including WebSocket HMR for Vite/Next.js dev servers).
+
+---
+
+## 7. Connecting Remote Machines
+
+1. On the Hub (via Web UI **Nodes** modal or CLI):
+   ```bash
+   node packages/cli/dist/index.js node pair --name workstation-linux
+   ```
+   Save the printed `Node ID` and `Token` (the raw token is shown only once; the Hub stores only its SHA-256 hash).
+2. On the remote machine (ensure `tmux`, `git`, and Node `>=22.15` are installed, and Matrix is built):
+   ```bash
+   node packages/cli/dist/index.js node start \
+     --hub wss://hub.example.com/ws/node \
+     --node-id node_xxxxxxxx \
+     --token <secret-token> \
+     --name workstation-linux
+   ```
+3. The remote daemon reconnects automatically with exponential backoff if the network drops or the Hub restarts. For 24/7 operation, install the `systemd` or `launchd` templates in [`docs/DEPLOYMENT.md`](./DEPLOYMENT.md).

@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Matrix — Multi-Machine Coding Agent Session Manager</title>
+    <meta
+      name="description"
+      content="Matrix is a tmux-first multi-machine Coding Agent Session Manager for Claude Code, DeepSeek Harness (dsh), and CLI agents — featuring structured Chat, live xterm.js Terminal, Git Diff review, and Live Web Preview Proxy."
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="bg-grid" aria-hidden="true"></div>
+
+    <!-- Navigation -->
+    <header class="navbar">
+      <div class="container navbar-inner">
+        <a href="#" class="brand">
+          <img src="./favicon.svg" alt="Matrix logo" />
+          <span>Matrix</span>
+          <span class="brand-tag">v0.1.0</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Primary">
+          <a href="#features" data-i18n="nav.features">Features</a>
+          <a href="#architecture" data-i18n="nav.arch">Architecture</a>
+          <a href="#quickstart" data-i18n="nav.quickstart">Quick Start</a>
+          <a href="#roadmap" data-i18n="nav.roadmap">Roadmap</a>
+          <a
+            href="https://github.com/jtyjty99999/matrix/blob/main/docs/USAGE.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-i18n="nav.docs"
+            >Docs</a
+          >
+        </nav>
+
+        <div class="nav-actions">
+          <button id="lang-toggle" class="lang-toggle" type="button" aria-label="Switch language">
+            中文
+          </button>
+          <a
+            class="btn btn-ghost"
+            href="https://github.com/jtyjty99999/matrix"
+            target="_blank"
+            rel="noopener noreferrer"
+            >GitHub</a
+          >
+        </div>
+      </div>
+    </header>
+
+    <!-- Hero -->
+    <main>
+      <section class="hero">
+        <div class="container">
+          <div class="pill">
+            <span class="pill-dot"></span>
+            <span data-i18n="hero.pill">v0.1.0 MVP · Open Source · Full TypeScript</span>
+          </div>
+
+          <h1>
+            <span data-i18n="hero.title1">Command your 24/7</span><br />
+            <span class="gradient-text" data-i18n="hero.title2">coding-agent fleet</span>
+            <span data-i18n="hero.title3">across every machine.</span>
+          </h1>
+
+          <p class="hero-sub" data-i18n="hero.sub">
+            Matrix is a unified, tmux-first multi-machine session manager for Claude Code, DeepSeek
+            Harness (dsh), generic CLIs, and daemons — with structured Chat, live xterm.js Terminal,
+            Git Diff review, and authenticated Web Preview Proxy.
+          </p>
+
+          <div class="hero-cta">
+            <a href="#quickstart" class="btn btn-primary" data-i18n="hero.ctaStart"
+              >Get Started in 60s</a
+            >
+            <a
+              href="https://github.com/jtyjty99999/matrix"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-ghost"
+              data-i18n="hero.ctaGithub"
+              >View on GitHub</a
+            >
+          </div>
+
+          <div class="hero-metrics">
+            <span><strong>tmux</strong><span data-i18n="hero.metric1">attach, not resume</span></span>
+            <span><strong>wss://</strong><span data-i18n="hero.metric2">zero inbound ports on workers</span></span>
+            <span><strong>JSONL+zstd</strong><span data-i18n="hero.metric3">Claude Code &amp; dsh native logs</span></span>
+            <span><strong>Zero-Trust</strong><span data-i18n="hero.metric4">public-internet hardened</span></span>
+          </div>
+
+          <!-- Interactive Console Mockup -->
+          <div class="console-shell" role="region" aria-label="Interactive Matrix Console Preview">
+            <div class="console-topbar">
+              <div class="window-dots" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+              <div class="console-tabs" role="tablist">
+                <button class="console-tab active" type="button" data-tab="chat">Chat Console</button>
+                <button class="console-tab" type="button" data-tab="terminal">Web Terminal</button>
+                <button class="console-tab" type="button" data-tab="review">Git Diff &amp; Review</button>
+                <button class="console-tab" type="button" data-tab="preview">Live Preview</button>
+              </div>
+              <div class="console-url">https://hub.example.com</div>
+            </div>
+
+            <div class="console-body">
+              <!-- Sidebar Roster -->
+              <aside class="roster-col">
+                <div class="roster-group-title">
+                  <span>mac-studio-m4</span>
+                  <span style="color: var(--emerald)">online</span>
+                </div>
+                <div class="roster-card attention selected">
+                  <div class="roster-row">
+                    <span class="roster-name">Auth Refactor</span>
+                    <span class="badge badge-amber">approval</span>
+                  </div>
+                  <div class="roster-meta">claude · feat/oauth · 48.2k tok</div>
+                </div>
+                <div class="roster-card">
+                  <div class="roster-row">
+                    <span class="roster-name">Web UI Polish</span>
+                    <span class="badge badge-emerald">running</span>
+                  </div>
+                  <div class="roster-meta">dsh · main · :5173 live</div>
+                </div>
+
+                <div class="roster-group-title">
+                  <span>gpu-worker-a100</span>
+                  <span style="color: var(--emerald)">online</span>
+                </div>
+                <div class="roster-card">
+                  <div class="roster-row">
+                    <span class="roster-name">Kernel Bench</span>
+                    <span class="badge badge-sky">running</span>
+                  </div>
+                  <div class="roster-meta">dsh · bench-fp8 · tmux:$4</div>
+                </div>
+                <div class="roster-card">
+                  <div class="roster-row">
+                    <span class="roster-name">Nightly E2E</span>
+                    <span class="badge badge-slate">idle</span>
+                  </div>
+                  <div class="roster-meta">generic · main · 0 errs</div>
+                </div>
+              </aside>
+
+              <!-- Active Workspace Pane -->
+              <div class="workspace-col">
+                <div id="pane-chat" class="pane-view active">
+                  <div id="demo-approval-banner" class="approval-banner">
+                    <span>
+                      <strong>PermissionRequest:</strong> Run
+                      <code>pnpm --filter @app/auth test</code>
+                    </span>
+                    <div class="approval-actions">
+                      <button
+                        class="mini-btn mini-btn-approve"
+                        type="button"
+                        data-demo-approval="approve"
+                      >
+                        Approve
+                      </button>
+                      <button
+                        class="mini-btn mini-btn-deny"
+                        type="button"
+                        data-demo-approval="deny"
+                      >
+                        Deny
+                      </button>
+                    </div>
+                  </div>
+                  <div class="chat-bubble user">
+                    Review the OAuth callback handler and add unit tests for expired CSRF tokens.
+                  </div>
+                  <div class="tool-card">
+                    ✓ Edit packages/auth/src/callback.ts (+24 -6) · 180ms
+                  </div>
+                  <div class="chat-bubble">
+                    I hardened <code>verifyCallbackState()</code> with constant-time comparison and
+                    added 4 regression tests covering expired, missing, and replayed CSRF tokens.
+                    Ready to run the test suite upon your approval.
+                  </div>
+                </div>
+
+                <div id="pane-terminal" class="pane-view">
+                  <div class="term-screen">
+                    <div><span class="term-dim">[attached to tmux session $2 · mac-studio-m4 · 120×34]</span></div>
+                    <div><span class="term-prompt">~/repos/app (feat/oauth) $</span> claude</div>
+                    <div><span class="term-accent">●</span> Updating <code>packages/auth/src/callback.test.ts</code>...</div>
+                    <div><span class="term-prompt">✓</span> 14 passed (14) · coverage 91.4%</div>
+                    <div><span class="term-dim">Waiting for approval: pnpm --filter @app/auth test [y/N] _</span></div>
+                  </div>
+                  <div class="quick-keys" aria-label="Mobile quick keys">
+                    <span>Ctrl+C</span>
+                    <span>Esc</span>
+                    <span>Tab</span>
+                    <span>↑</span>
+                    <span>↓</span>
+                    <span>Enter</span>
+                    <span>y</span>
+                    <span>n</span>
+                  </div>
+                </div>
+
+                <div id="pane-review" class="pane-view">
+                  <div class="diff-box">
+                    <div class="diff-line diff-hunk">@@ -41,7 +41,10 @@ export function verifyState(expected: string, actual?: string) {</div>
+                    <div class="diff-line diff-del">-  return Boolean(actual && actual === expected);</div>
+                    <div class="diff-line diff-add">+  if (!actual || actual.length !== expected.length) {</div>
+                    <div class="diff-line diff-add">+    return false;</div>
+                    <div class="diff-line diff-add">+  }</div>
+                    <div class="diff-line diff-add">+  return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(actual));</div>
+                  </div>
+                  <div class="comment-bar">
+                    <span>
+                      <strong>Review Comment:</strong> Also verify UTF-8 byte length before calling
+                      <code>timingSafeEqual</code>.
+                    </span>
+                    <span class="badge badge-sky">Send to Chat →</span>
+                  </div>
+                </div>
+
+                <div id="pane-preview" class="pane-view">
+                  <div class="preview-card">
+                    <div class="roster-row">
+                      <code style="color: #7dd3fc; font-size: 0.78rem"
+                        >/preview/mac-studio-m4/5173/</code
+                      >
+                      <span class="badge badge-emerald">HTTP + WS HMR · Cookie Stripped</span>
+                    </div>
+                    <div
+                      style="
+                        border-radius: 8px;
+                        border: 1px dashed rgba(56, 189, 248, 0.35);
+                        padding: 26px 18px;
+                        text-align: center;
+                        background: #070b13;
+                      "
+                    >
+                      <div style="font-weight: 700; margin-bottom: 6px">
+                        Live Remote Dev Server Preview
+                      </div>
+                      <div style="color: var(--text-muted); font-size: 0.82rem">
+                        Streamed securely from <code>127.0.0.1:5173</code> on
+                        <code>mac-studio-m4</code> over the outbound Node tunnel — zero Hub
+                        session cookies leaked upstream.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Features -->
+      <section id="features">
+        <div class="container">
+          <div class="section-head">
+            <div class="eyebrow" data-i18n="feat.eyebrow">Capabilities</div>
+            <h2 data-i18n="feat.title">Built like a PI / Tech Lead Console</h2>
+            <p data-i18n="feat.sub">
+              Treat every long-running coding agent as a durable digital employee you can inspect,
+              unblock, review, and steer from desktop or mobile.
+            </p>
+          </div>
+
+          <div class="bento">
+            <article class="card">
+              <div class="card-icon">$_</div>
+              <h3 data-i18n="f1.title">tmux-First Durability</h3>
+              <p data-i18n="f1.body">
+                Sessions live in native tmux containers. Close your browser, switch devices, or
+                restart the Hub — agents keep running. Adopt existing tmux sessions in one click and
+                attach locally anytime.
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="card-icon">{ }</div>
+              <h3 data-i18n="f2.title">Native Claude Code &amp; dsh Adapters</h3>
+              <p data-i18n="f2.body">
+                Projects structured Markdown, collapsible thinking blocks, paired tool calls, and
+                live token usage directly from Claude JSONL + HTTP hooks and DeepSeek Harness
+                concatenated .jsonl.zstd logs.
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="card-icon">&gt;_</div>
+              <h3 data-i18n="f3.title">Real Web Terminal + Mobile Strip</h3>
+              <p data-i18n="f3.body">
+                Interactive xterm.js PTY attached straight to tmux with debounced resize clamping
+                and one-tap mobile quick keys (Ctrl+C, Esc, Tab, arrows, Enter, y, n).
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="card-icon">±</div>
+              <h3 data-i18n="f4.title">Git Diff → Send to Chat</h3>
+              <p data-i18n="f4.body">
+                Review staged, unstaged, and untracked changes per workspace, add review feedback,
+                and send structured file-scoped comments straight into the agent prompt.
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="card-icon">↗</div>
+              <h3 data-i18n="f5.title">Live Web Preview Proxy</h3>
+              <p data-i18n="f5.body">
+                Discovers localhost dev ports on remote nodes and proxies HTTP + WebSocket HMR over
+                the encrypted Node tunnel with Hub cookie stripping and CSP isolation.
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="card-icon">🔒</div>
+              <h3 data-i18n="f6.title">Public-Internet Zero-Trust Security</h3>
+              <p data-i18n="f6.body">
+                scrypt passwords, HttpOnly SameSite=Strict cookies, CSRF tokens, single-use 30s WS
+                tickets, strict Origin checks, rate limiting, and realpathSync workspace
+                containment.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Architecture -->
+      <section id="architecture">
+        <div class="container">
+          <div class="section-head">
+            <div class="eyebrow" data-i18n="arch.eyebrow">Architecture</div>
+            <h2 data-i18n="arch.title">One Hub, Any Machine — Zero Inbound Ports</h2>
+            <p data-i18n="arch.sub">
+              Worker machines dial outbound over TLS WebSockets (wss://) to your central Hub,
+              crossing NAT and firewalls effortlessly.
+            </p>
+          </div>
+
+          <div class="arch-grid">
+            <div class="arch-box">
+              <h4>Desktop &amp; Mobile PWA</h4>
+              <ul>
+                <li>React 19 + Tailwind CSS v4</li>
+                <li>Employee Roster &amp; Chat Console</li>
+                <li>xterm.js Terminal + Review Tabs</li>
+                <li>Live Web Preview iframe</li>
+              </ul>
+            </div>
+
+            <div class="arch-arrow">HTTPS + WSS<br />Cookie / CSRF / Ticket</div>
+
+            <div class="arch-box hub">
+              <h4>Matrix Hub (Fastify + SQLite WAL)</h4>
+              <ul>
+                <li>Auth, Rate Limit &amp; Origin Guard</li>
+                <li>Unified Local + Remote NodeRegistry</li>
+                <li>9B Binary Stream Mux (PTY &amp; Proxy)</li>
+                <li>Append-Only EventBus &amp; Audit Log</li>
+              </ul>
+            </div>
+
+            <div class="arch-arrow">Outbound wss://<br />Bearer SHA-256</div>
+
+            <div class="arch-box">
+              <h4>Worker Nodes (Local / Linux / macOS)</h4>
+              <ul>
+                <li>tmux + node-pty + Git Worktrees</li>
+                <li>Claude Code JSONL/Hooks + dsh zstd</li>
+                <li>realpathSync File &amp; Git Sandbox</li>
+                <li>Localhost HTTP/WS Port Forwarder</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Quick Start -->
+      <section id="quickstart">
+        <div class="container">
+          <div class="section-head">
+            <div class="eyebrow" data-i18n="qs.eyebrow">Quick Start</div>
+            <h2 data-i18n="qs.title">Up and Running in Under a Minute</h2>
+            <p data-i18n="qs.sub">
+              Works out of the box on a single machine, and scales to remote Linux/macOS boxes in
+              one command.
+            </p>
+          </div>
+
+          <div class="qs-tabs" role="tablist">
+            <button class="qs-tab active" type="button" data-qs="single">1. Single Machine</button>
+            <button class="qs-tab" type="button" data-qs="remote">2. Remote Worker Node</button>
+            <button class="qs-tab" type="button" data-qs="public">3. Public HTTPS (Caddy)</button>
+          </div>
+
+          <div id="qs-single" class="code-panel active">
+            <button class="copy-btn" type="button">Copy</button>
+            <pre>git clone https://github.com/jtyjty99999/matrix.git
+cd matrix
+pnpm install &amp;&amp; pnpm build
+
+# Initialize admin credentials (~/.agent-hub)
+node packages/cli/dist/index.js init --username admin --password "strong-password"
+
+# Start Hub with embedded local Node at http://127.0.0.1:7777
+node packages/cli/dist/index.js hub start --host 127.0.0.1 --port 7777</pre>
+          </div>
+
+          <div id="qs-remote" class="code-panel">
+            <button class="copy-btn" type="button">Copy</button>
+            <pre># 1. On the Hub (or via Web UI -> Nodes modal), mint a pairing token:
+node packages/cli/dist/index.js node pair --name gpu-box-1
+
+# 2. On the remote machine (outbound TLS WebSocket, zero inbound ports):
+node packages/cli/dist/index.js node start \
+  --hub wss://hub.example.com/ws/node \
+  --node-id &lt;node-id&gt; \
+  --token &lt;token&gt;</pre>
+          </div>
+
+          <div id="qs-public" class="code-panel">
+            <button class="copy-btn" type="button">Copy</button>
+            <pre># Start Hub in production TLS mode (behind Caddy / Cloudflare Tunnel / Tailscale Funnel)
+AGENT_HUB_ALLOWED_ORIGINS="https://hub.example.com" \
+node packages/cli/dist/index.js hub start --host 127.0.0.1 --port 7777 --secure-cookies
+
+# Caddyfile (deploy/Caddyfile) automatically provisions Let's Encrypt HTTPS &amp; WebSockets:
+# hub.example.com { reverse_proxy 127.0.0.1:7777 }</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- Roadmap -->
+      <section id="roadmap">
+        <div class="container">
+          <div class="section-head">
+            <div class="eyebrow" data-i18n="road.eyebrow">Roadmap</div>
+            <h2 data-i18n="road.title">Where Matrix Is Headed</h2>
+            <p data-i18n="road.sub">
+              Designed with an append-only EventBus and clean adapter interfaces for rapid ecosystem
+              expansion.
+            </p>
+          </div>
+
+          <div class="roadmap-grid">
+            <div class="roadmap-card">
+              <div class="roadmap-ver">v0.2 · Next</div>
+              <h3>Ergonomics &amp; Review</h3>
+              <ul>
+                <li>Line-level Git diff comments</li>
+                <li>Side-by-side Chat + Terminal split</li>
+                <li>Wildcard subdomain web preview</li>
+                <li>Web Push approval notifications</li>
+              </ul>
+            </div>
+
+            <div class="roadmap-card">
+              <div class="roadmap-ver">v0.3 · Mobile IM</div>
+              <h3>IM Notification Bridges</h3>
+              <ul>
+                <li>Feishu / Slack / Telegram / Discord</li>
+                <li>Approve or deny tools from IM</li>
+                <li>Send follow-up prompts by reply</li>
+                <li>Daily fleet digest &amp; cost reports</li>
+              </ul>
+            </div>
+
+            <div class="roadmap-card">
+              <div class="roadmap-ver">v0.4 · Orchestration</div>
+              <h3>Multi-Agent Fleet</h3>
+              <ul>
+                <li>Lead-to-worker handoff API</li>
+                <li>Scheduled maintenance agents</li>
+                <li>GPU / CPU / Token telemetry</li>
+                <li>CI/CD webhook auto-spawning</li>
+              </ul>
+            </div>
+
+            <div class="roadmap-card">
+              <div class="roadmap-ver">v0.5 · Ecosystem</div>
+              <h3>Adapters &amp; Teams</h3>
+              <ul>
+                <li>Codex, OpenCode, Gemini, Aider</li>
+                <li>Adapter Plugin SDK</li>
+                <li>Multi-user RBAC, OIDC &amp; Passkeys</li>
+                <li>Secret redaction &amp; mTLS tunnels</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="container footer-inner">
+        <div>
+          <strong>Matrix</strong> · Open-Source Multi-Machine Coding Agent Session Manager (MIT)
+        </div>
+        <div class="footer-links">
+          <a href="https://github.com/jtyjty99999/matrix" target="_blank" rel="noopener noreferrer"
+            >GitHub</a
+          >
+          <a
+            href="https://github.com/jtyjty99999/matrix/blob/main/docs/USAGE.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Usage Guide</a
+          >
+          <a
+            href="https://github.com/jtyjty99999/matrix/blob/main/docs/DEPLOYMENT.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Deployment</a
+          >
+          <a
+            href="https://github.com/jtyjty99999/matrix/blob/main/CHANGELOG.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Changelog</a
+          >
+          <a
+            href="https://github.com/jtyjty99999/matrix/blob/main/ROADMAP.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Roadmap</a
+          >
+        </div>
+      </div>
+    </footer>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

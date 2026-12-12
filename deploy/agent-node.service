@@ -1,0 +1,22 @@
+# systemd user unit for 24/7 remote Agent Node daemon (Linux)
+# Install:
+#   mkdir -p ~/.config/systemd/user
+#   cp deploy/agent-node.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now agent-node
+
+[Unit]
+Description=Agent Hub Remote Worker Node
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment="AGENT_HUB_WS_URL=wss://hub.example.com/ws/node"
+Environment="AGENT_NODE_ID=node_replace_me"
+Environment="AGENT_NODE_TOKEN=replace_me"
+ExecStart=/usr/bin/env agent-hub node start
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

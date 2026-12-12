@@ -1,0 +1,230 @@
+import { useState, type FormEvent } from 'react';
+import { X } from 'lucide-react';
+import type { AgentKind, CreateSessionInput, NodeSummary } from '@agent-hub/shared';
+
+interface CreateSessionModalProps {
+  readonly nodes: readonly NodeSummary[];
+  readonly onClose: () => void;
+  readonly onCreate: (nodeId: string, input: CreateSessionInput) => Promise<void>;
+}
+
+const AGENT_PRESETS: ReadonlyArray<{
+  readonly kind: AgentKind;
+  readonly label: string;
+  readonly defaultCmd: string;
+}> = [
+  { kind: 'claude', label: 'Claude Code', defaultCmd: 'claude' },
+  { kind: 'dsh', label: 'DeepSeek Harness (dsh)', defaultCmd: 'dsh' },
+  { kind: 'generic', label: 'Generic Shell / CLI', defaultCmd: '' },
+  { kind: 'daemon', label: 'Background Daemon', defaultCmd: '' },
+];
+
+export function CreateSessionModal({ nodes, onClose, onCreate }: CreateSessionModalProps) {
+  const onlineNodes = nodes.filter((n) => n.status === 'online');
+  const [nodeId, setNodeId] = useState(onlineNodes[0]?.id ?? nodes[0]?.id ?? 'local');
+  const [name, setName] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [cwd, setCwd] = useState('');
+  const [agentKind, setAgentKind] = useState<AgentKind>('claude');
+  const [command, setCommand] = useState('claude');
+  const [useWorktree, setUseWorktree] = useState(false);
+  const [branch, setBranch] = useState('');
+  const [baseRef, setBaseRef] = useState('HEAD');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSelectKind = (kind: AgentKind): void => {
+    setAgentKind(kind);
+    const preset = AGENT_PRESETS.find((p) => p.kind === kind);
+    if (preset) {
+      setCommand(preset.defaultCmd);
+    }
+  };
+
+  const handleSubmit = async (e: FormEvent): Promise<void> => {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      const payload: CreateSessionInput = {
+        name: name.trim(),
+        displayName: displayName.trim() || undefined,
+        cwd: cwd.trim(),
+        agentKind,
+        command: command.trim() || undefined,
+        worktree:
+          useWorktree && branch.trim()
+            ? {
+                branch: branch.trim(),
+                baseRef: baseRef.trim() || 'HEAD',
+              }
+            : undefined,
+      };
+      await onCreate(nodeId, payload);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create session');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
+      <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-[#121722] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
+          <h2 className="text-base font-semibold text-slate-100">Launch New Agent Session</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 p-5">
+          {error && (
+            <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+              {error}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="block space-y-1 text-xs">
+              <span className="text-slate-400">Target Machine (Node)</span>
+              <select
+                value={nodeId}
+                onChange={(e) => setNodeId(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-[#0b0e14] px-3 py-2 text-sm text-slate-100 outline-none focus:border-sky-500"
+              >
+                {nodes.map((n) => (
+                  <option key={n.id} value={n.id} disabled={n.status !== 'online'}>
+                    {n.name} ({n.status})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block space-y-1 text-xs">
+              <span className="text-slate-400">Agent Runtime</span>
+              <select
+                value={agentKind}
+                onChange={(e) => handleSelectKind(e.target.value as AgentKind)}
+                className="w-full rounded-lg border border-slate-700 bg-[#0b0e14] px-3 py-2 text-sm text-slate-100 outline-none focus:border-sky-500"
+              >
+                {AGENT_PRESETS.map((p) => (
+                  <option key={p.kind} value={p.kind}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="block space-y-1 text-xs">
+              <span className="text-slate-400">tmux Session Name *</span>
+              <input
+                type="text"
+                required
+                pattern="[A-Za-z0-9._-]+"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="feat-auth"
+                data-testid="create-session-name"
+                className="w-full rounded-lg border border-slate-700 bg-[#0b0e14] px-3 py-2 font-mono text-sm text-slate-100 outline-none focus:border-sky-500"
+              />
+            </label>
+
+            <label className="block space-y-1 text-xs">
+              <span className="text-slate-400">Display Name (optional)</span>
+              <input
+                type="text"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="Auth Engineer"
+                className="w-full rounded-lg border border-slate-700 bg-[#0b0e14] px-3 py-2 text-sm text-slate-100 outline-none focus:border-sky-500"
+              />
+            </label>
+          </div>
+
+          <label className="block space-y-1 text-xs">
+            <span className="text-slate-400">Working Directory (absolute path on Node) *</span>
+            <input
+              type="text"
+              required
+              value={cwd}
+              onChange={(e) => setCwd(e.target.value)}
+              placeholder="/Users/you/projects/my-repo"
+              data-testid="create-session-cwd"
+              className="w-full rounded-lg border border-slate-700 bg-[#0b0e14] px-3 py-2 font-mono text-sm text-slate-100 outline-none focus:border-sky-500"
+            />
+          </label>
+
+          <label className="block space-y-1 text-xs">
+            <span className="text-slate-400">Startup Command (leave blank for shell)</span>
+            <input
+              type="text"
+              value={command}
+              onChange={(e) => setCommand(e.target.value)}
+              placeholder="claude"
+              data-testid="create-session-command"
+              className="w-full rounded-lg border border-slate-700 bg-[#0b0e14] px-3 py-2 font-mono text-sm text-slate-100 outline-none focus:border-sky-500"
+            />
+          </label>
+
+          {/* Optional Git Worktree Isolation */}
+          <div className="rounded-xl border border-slate-800 bg-[#0b0e14]/70 p-3 space-y-3">
+            <label className="flex items-center gap-2 text-xs font-medium text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={useWorktree}
+                onChange={(e) => setUseWorktree(e.target.checked)}
+                className="rounded border-slate-600 bg-slate-900 text-sky-500"
+              />
+              <span>Isolate in a new Git Worktree branch</span>
+            </label>
+            {useWorktree && (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  required
+                  value={branch}
+                  onChange={(e) => setBranch(e.target.value)}
+                  placeholder="agent/feat-x"
+                  className="rounded-lg border border-slate-700 bg-[#121722] px-3 py-1.5 font-mono text-xs text-slate-100 outline-none focus:border-sky-500"
+                />
+                <input
+                  type="text"
+                  value={baseRef}
+                  onChange={(e) => setBaseRef(e.target.value)}
+                  placeholder="HEAD"
+                  className="rounded-lg border border-slate-700 bg-[#121722] px-3 py-1.5 font-mono text-xs text-slate-100 outline-none focus:border-sky-500"
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting || onlineNodes.length === 0}
+              data-testid="create-session-submit"
+              className="rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
+            >
+              {submitting ? 'Launching…' : 'Launch in tmux'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,308 @@
+import { execFile, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import type { AgentKind, CreateSessionInput } from '@agent-hub/shared';
+import { AppError } from '@agent-hub/shared';
+
+const execFileAsync = promisify(execFile);
+
+const FIELD_SEP = '\x1f';
+const PASTE_THRESHOLD = 240;
+
+const LIST_PANES_FORMAT = [
+  '#{session_id}',
+  '#{session_name}',
+  '#{session_created}',
+  '#{pane_id}',
+  '#{pane_pid}',
+  '#{pane_current_path}',
+  '#{pane_current_command}',
+  '#{pane_active}',
+  '#{pane_dead}',
+  '#{@agent_hub_managed}',
+  '#{@agent_hub_kind}',
+  '#{@agent_hub_id}',
+].join(FIELD_SEP);
+
+export interface DiscoveredPane {
+  readonly tmuxSessionId: string;
+  readonly tmuxName: string;
+  readonly sessionCreatedSec: number;
+  readonly paneId: string;
+  readonly panePid: number;
+  readonly cwd: string;
+  readonly currentCommand: string;
+  readonly active: boolean;
+  readonly paneDead: boolean;
+  readonly managed: boolean;
+  readonly agentKindHint: AgentKind | null;
+  readonly hubSessionIdHint: string | null;
+}
+
+export interface TmuxDriverOptions {
+  readonly socketName?: string;
+  readonly tmuxBin?: string;
+}
+
+export class TmuxDriver {
+  private readonly socketName?: string;
+  private readonly tmuxBin: string;
+
+  public constructor(options: TmuxDriverOptions = {}) {
+    this.socketName = options.socketName;
+    this.tmuxBin = options.tmuxBin ?? 'tmux';
+  }
+
+  public getSocketArgs(): string[] {
+    return this.socketName ? ['-L', this.socketName] : [];
+  }
+
+  private async runTmux(args: readonly string[], allowNoServer = false): Promise<string> {
+    const fullArgs = [...this.getSocketArgs(), ...args];
+    try {
+      const { stdout } = await execFileAsync(this.tmuxBin, fullArgs, {
+        maxBuffer: 8 * 1024 * 1024,
+      });
+      return stdout;
+    } catch (error: unknown) {
+      const stderr = getStderr(error);
+      if (allowNoServer && isNoServerError(stderr)) {
+        return '';
+      }
+      throw new AppError('TMUX_ERROR', `tmux ${args[0] ?? ''} failed: ${stderr || String(error)}`);
+    }
+  }
+
+  private runTmuxWithStdin(args: readonly string[], input: string): Promise<void> {
+    const fullArgs = [...this.getSocketArgs(), ...args];
+    return new Promise((resolve, reject) => {
+      const child = spawn(this.tmuxBin, fullArgs, { stdio: ['pipe', 'ignore', 'pipe'] });
+      let stderr = '';
+      child.stderr.on('data', (chunk: Buffer) => {
+        stderr += chunk.toString('utf8');
+      });
+      child.on('error', (err) => {
+        reject(new AppError('TMUX_ERROR', `tmux spawn failed: ${err.message}`));
+      });
+      child.on('close', (code) => {
+        if (code === 0) {
+          resolve();
+        } else {
+          reject(new AppError('TMUX_ERROR', `tmux ${args[0] ?? ''} exited ${String(code)}: ${stderr.trim()}`));
+        }
+      });
+      child.stdin.end(input, 'utf8');
+    });
+  }
+
+  public async getVersion(): Promise<string | null> {
+    try {
+      const out = await this.runTmux(['-V']);
+      return out.trim();
+    } catch {
+      return null;
+    }
+  }
+
+  public async listPanes(): Promise<DiscoveredPane[]> {
+    const out = await this.runTmux(['list-panes', '-a', '-F', LIST_PANES_FORMAT], true);
+    return parseListPanesOutput(out);
+  }
+
+  public async createSession(
+    input: CreateSessionInput,
+    options: {
+      readonly env?: Record<string, string>;
+      readonly hubSessionId?: string;
+    } = {},
+  ): Promise<{ readonly tmuxSessionId: string; readonly tmuxName: string; readonly cwd: string; readonly worktreePath?: string }> {
+    let targetCwd = path.resolve(input.cwd);
+    let worktreePath: string | undefined;
+
+    if (!fs.existsSync(targetCwd)) {
+      throw new AppError('BAD_REQUEST', `Working directory does not exist: ${targetCwd}`);
+    }
+
+    if (input.worktree) {
+      worktreePath = await createGitWorktree(targetCwd, input.worktree);
+      targetCwd = worktreePath;
+    }
+
+    const args: string[] = ['new-session', '-d', '-P', '-F', `#{session_id}${FIELD_SEP}#{session_name}`, '-s', input.name, '-c', targetCwd];
+    if (options.env) {
+      for (const [key, val] of Object.entries(options.env)) {
+        args.push('-e', `${key}=${val}`);
+      }
+    }
+
+    const createdOut = await this.runTmux(args);
+    const [tmuxSessionId, tmuxName] = createdOut.trim().split(FIELD_SEP);
+    if (!tmuxSessionId || !tmuxName) {
+      throw new AppError('TMUX_ERROR', `Unexpected tmux new-session output: ${createdOut}`);
+    }
+
+    await this.runTmux(['set-option', '-t', tmuxSessionId, 'window-size', 'latest']);
+    await this.runTmux(['set-window-option', '-t', tmuxSessionId, 'aggressive-resize', 'on']);
+    await this.runTmux(['set-option', '-t', tmuxSessionId, '@agent_hub_managed', '1']);
+    await this.runTmux(['set-option', '-t', tmuxSessionId, '@agent_hub_kind', input.agentKind]);
+    if (options.hubSessionId) {
+      await this.runTmux(['set-option', '-t', tmuxSessionId, '@agent_hub_id', options.hubSessionId]);
+    }
+
+    const launchCmd = resolvePresetCommand(input.agentKind, input.command);
+    if (launchCmd) {
+      await this.sendInput(tmuxSessionId, launchCmd, true);
+    }
+
+    return { tmuxSessionId, tmuxName, cwd: targetCwd, worktreePath };
+  }
+
+  public async adoptSession(target: string, managed: boolean, agentKind?: AgentKind): Promise<void> {
+    await this.runTmux(['set-option', '-t', target, '@agent_hub_managed', managed ? '1' : '0']);
+    if (agentKind) {
+      await this.runTmux(['set-option', '-t', target, '@agent_hub_kind', agentKind]);
+    }
+    if (managed) {
+      await this.runTmux(['set-option', '-t', target, 'window-size', 'latest']);
+    }
+  }
+
+  public async renameSession(target: string, newName: string): Promise<void> {
+    await this.runTmux(['rename-session', '-t', target, newName]);
+  }
+
+  public async killSession(target: string): Promise<void> {
+    await this.runTmux(['kill-session', '-t', target]);
+  }
+
+  public async sendInput(target: string, text: string, submit = true): Promise<void> {
+    const normalized = text.replace(/\r\n/g, '\n');
+    const usePaste = normalized.includes('\n') || normalized.length > PASTE_THRESHOLD;
+
+    if (usePaste) {
+      const bufName = `ahub_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      await this.runTmuxWithStdin(['load-buffer', '-b', bufName, '-'], normalized);
+      await this.runTmux(['paste-buffer', '-p', '-d', '-b', bufName, '-t', target]);
+      if (submit) {
+        await delay(50);
+        await this.runTmux(['send-keys', '-t', target, 'Enter']);
+      }
+      return;
+    }
+
+    await this.runTmux(['send-keys', '-t', target, '-l', '--', normalized]);
+    if (submit) {
+      await delay(30);
+      await this.runTmux(['send-keys', '-t', target, 'Enter']);
+    }
+  }
+
+  public async sendKey(target: string, key: string): Promise<void> {
+    await this.runTmux(['send-keys', '-t', target, key]);
+  }
+
+  public async capturePane(target: string, lines = 40): Promise<string> {
+    const clamped = Math.max(10, Math.min(500, Math.floor(lines)));
+    return this.runTmux(['capture-pane', '-p', '-t', target, '-S', `-${clamped}`], true);
+  }
+}
+
+export function parseListPanesOutput(stdout: string): DiscoveredPane[] {
+  const panes: DiscoveredPane[] = [];
+  for (const rawLine of stdout.split('\n')) {
+    const line = rawLine.trimEnd();
+    if (!line) {
+      continue;
+    }
+    const parts = line.split(FIELD_SEP);
+    if (parts.length < 9) {
+      continue;
+    }
+    const kindHint = parts[10];
+    const validKind: AgentKind | null =
+      kindHint === 'claude' || kindHint === 'dsh' || kindHint === 'generic' || kindHint === 'daemon'
+        ? kindHint
+        : null;
+
+    panes.push({
+      tmuxSessionId: parts[0] ?? '',
+      tmuxName: parts[1] ?? '',
+      sessionCreatedSec: Number.parseInt(parts[2] ?? '0', 10) || 0,
+      paneId: parts[3] ?? '',
+      panePid: Number.parseInt(parts[4] ?? '0', 10) || 0,
+      cwd: parts[5] ?? '',
+      currentCommand: parts[6] ?? '',
+      active: parts[7] === '1',
+      paneDead: parts[8] === '1',
+      managed: parts[9] === '1',
+      agentKindHint: validKind,
+      hubSessionIdHint: parts[11] ? parts[11] : null,
+    });
+  }
+  return panes;
+}
+
+export function resolvePresetCommand(agentKind: AgentKind, customCommand?: string): string | null {
+  if (customCommand && customCommand.trim().length > 0) {
+    return customCommand.trim();
+  }
+  switch (agentKind) {
+    case 'claude':
+      return 'claude';
+    case 'dsh':
+      return 'dsh --profile tui';
+    case 'generic':
+    case 'daemon':
+      return null;
+  }
+}
+
+async function createGitWorktree(
+  repoDir: string,
+  worktree: { readonly branch: string; readonly baseRef?: string; readonly directory?: string },
+): Promise<string> {
+  let repoRoot: string;
+  try {
+    const { stdout } = await execFileAsync('git', ['-C', repoDir, 'rev-parse', '--show-toplevel']);
+    repoRoot = stdout.trim();
+  } catch {
+    throw new AppError('BAD_REQUEST', `Not a git repository: ${repoDir}`);
+  }
+
+  const sanitizedSlug = worktree.branch.replace(/[^A-Za-z0-9._-]/g, '-');
+  const destDir = worktree.directory
+    ? path.resolve(repoDir, worktree.directory)
+    : path.join(path.dirname(repoRoot), `${path.basename(repoRoot)}-wt-${sanitizedSlug}`);
+
+  const args = ['-C', repoRoot, 'worktree', 'add', '-b', worktree.branch, destDir];
+  if (worktree.baseRef) {
+    args.push(worktree.baseRef);
+  }
+  try {
+    await execFileAsync('git', args);
+  } catch (error: unknown) {
+    throw new AppError('BAD_REQUEST', `git worktree add failed: ${getStderr(error) || String(error)}`);
+  }
+  return destDir;
+}
+
+function isNoServerError(stderr: string): boolean {
+  return (
+    stderr.includes('no server running') ||
+    stderr.includes('No such file or directory') ||
+    stderr.includes('failed to connect to server')
+  );
+}
+
+function getStderr(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'stderr' in error) {
+    const stderr = (error as { stderr?: unknown }).stderr;
+    return typeof stderr === 'string' ? stderr.trim() : '';
+  }
+  return '';
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}

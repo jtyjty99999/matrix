@@ -1,0 +1,144 @@
+# Matrix — Multi-Machine Coding Agent Session Manager
+
+> **The PI / Tech Lead console for your 24/7 coding-agent fleet.**  
+> Orchestrate, converse with, review, and live-preview long-lived **Claude Code**, **DeepSeek Harness (`dsh`)**, generic CLI agents, and background daemons across every machine — from desktop or phone.
+
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A522.15%20%7C%2024-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0EA5E9.svg)](#license)
+
+- **Official Website**: [`site/`](./site/index.html) (GitHub Pages ready at `https://jtyjty99999.github.io/matrix/`)
+- **Usage Guide**: [`docs/USAGE.md`](./docs/USAGE.md)
+- **Public Deployment & Security Guide**: [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md)
+- **Changelog**: [`CHANGELOG.md`](./CHANGELOG.md)
+- **Roadmap**: [`ROADMAP.md`](./ROADMAP.md)
+
+---
+
+## Why Matrix?
+
+Modern coding agents are no longer disposable one-shot prompts — they are **24/7 digital employees** running across your laptop, Mac Studio, Linux GPU workstations, and cloud VMs. Matrix unifies all of them into a single command center without replacing your local terminal workflow:
+
+- **`tmux`-First Durable Runtime (`attach`, not `resume`)**: Every session lives inside a real `tmux` session on its host machine. Close your browser, switch from laptop to phone, or restart the Hub — your agents never die. Existing `tmux` sessions can be adopted in one click, and you can `tmux attach` from any local terminal or VS Code at any time.
+- **Structured Chat Console + Real Terminal**: Read clean Markdown responses, collapsible reasoning/thinking blocks, paired tool calls, and inline **Approve / Deny / Stop** prompts projected directly from native CLI logs (**Claude Code** JSONL + HTTP Hooks, **DeepSeek Harness `dsh`** concatenated `.jsonl.zstd` with torn-frame recovery) — or jump straight into an interactive `xterm.js` PTY terminal with a mobile quick-key strip.
+- **Built-in Code Review & Live Web Preview**: Inspect workspace Git diffs and send line/file feedback directly back to the agent (**"Comment → Send to Chat"**), browse files through a `realpathSync`-sandboxed explorer, and interact with dev servers running on remote worker machines via the authenticated **Live Web Preview Proxy** (`/preview/:nodeId/:port/*`, supporting HTTP & WebSocket HMR).
+- **Zero-Inbound-Port Multi-Machine Mesh**: Remote worker machines run `agent-node` and dial **outbound** over TLS WebSocket (`wss://.../ws/node`) to your central Hub. Works identically over localhost, LAN, Tailscale, Cloudflare Tunnel, or public HTTPS behind Caddy.
+
+---
+
+## Architecture
+
+```text
+  Desktop / Mobile PWA (React 19 + Tailwind v4 + xterm.js)
+        │  HTTPS (HttpOnly SameSite=Strict Cookie + CSRF + Single-Use WS Ticket)
+        ▼
+  ┌─────────────────────────────────────────────────────────────────────┐
+  │  Matrix Hub  (@agent-hub/hub · Fastify + node:sqlite WAL)           │
+  │  • Auth, Rate Limits, Origin Enforcement, EventBus + Audit Log      │
+  │  • /api/* REST  ·  /ws/events  ·  /ws/terminal  ·  /preview/:n/:p/* │
+  │  • Embedded Local Node (InProcess)  +  /ws/node Remote Tunnel Mux   │
+  └──────────────────────┬──────────────────────────────┬───────────────┘
+                         │ In-Process                   │ Outbound wss:// (Bearer SHA-256)
+                         ▼                              ▼
+           ┌──────────────────────────┐    ┌──────────────────────────┐
+           │  Local Machine (Node)    │    │  Remote GPU / VM (Node)  │
+           │  • tmux + node-pty       │    │  • tmux + node-pty       │
+           │  • Claude / dsh Adapters │    │  • Claude / dsh Adapters │
+           │  • Git + Safe File Guard │    │  • Git + Safe File Guard │
+           │  • Localhost HTTP/WS Fwd │    │  • Localhost HTTP/WS Fwd │
+           └──────────────────────────┘    └──────────────────────────┘
+```
+
+---
+
+## Quick Start
+
+### Prerequisites
+
+- **Node.js** `>= 22.15.0` (Node 24 recommended — uses built-in `node:sqlite` and `node:zlib` Zstandard)
+- **pnpm** `>= 10`
+- **`tmux`** `>= 3.2` and **`git`**
+
+### 1. Install & Build
+
+```bash
+git clone https://github.com/jtyjty99999/matrix.git
+cd matrix
+pnpm install
+pnpm build
+```
+
+### 2. Initialize & Start Hub (Single Machine)
+
+```bash
+# Create admin credentials & config in ~/.agent-hub
+node packages/cli/dist/index.js init \
+  --username admin \
+  --password "replace-with-strong-password"
+
+# Start Hub (embedded local Node enabled by default)
+node packages/cli/dist/index.js hub start \
+  --host 127.0.0.1 \
+  --port 7777
+```
+
+Open **`http://127.0.0.1:7777`** in your browser and sign in.
+
+### 3. Connect Remote Worker Machines
+
+1. Click the **Nodes** icon in the Web UI (or run `node packages/cli/dist/index.js node pair --name gpu-box-1`) to mint a one-time pairing token.
+2. On the remote machine, start `agent-node` dialing outbound to your Hub:
+
+```bash
+node packages/cli/dist/index.js node start \
+  --hub wss://hub.example.com/ws/node \
+  --node-id <node-id> \
+  --token <token>
+```
+
+The remote machine appears in your Employee Roster immediately with zero inbound firewall ports opened.
+
+---
+
+## Monorepo Layout
+
+```text
+matrix/
+├── packages/
+│   ├── shared/          # @agent-hub/shared — domain schemas, Zod wire protocol, 9B binary frame codec, status machine
+│   ├── node/            # @agent-hub/node   — tmux driver, node-pty, Claude/dsh/generic adapters, hook server, workspace sandbox, proxy forwarder
+│   ├── hub/             # @agent-hub/hub    — Fastify server, SQLite WAL DB, scrypt/CSRF/WS-ticket security, Node registry, preview proxy
+│   ├── web/             # @agent-hub/web    — React 19 + Vite + Tailwind v4 responsive PWA dashboard
+│   └── cli/             # @agent-hub/cli    — `agent-hub` CLI (`init`, `hub start`, `node pair`, `node start`)
+├── deploy/              # Caddyfile, Cloudflare Tunnel, Linux systemd & macOS launchd templates
+├── docs/                # Detailed usage and public-internet deployment guides
+├── site/                # Static official website (GitHub Pages ready)
+└── e2e/                 # Playwright end-to-end smoke suite against real isolated tmux
+```
+
+---
+
+## Development & Verification
+
+```bash
+pnpm typecheck          # Type-check all 5 workspace packages
+pnpm build              # Build shared, node, web (Vite), hub, and cli
+pnpm test               # Run all Vitest unit & integration suites
+pnpm test:coverage      # Run Vitest with V8 coverage report (>83% line coverage)
+pnpm test:e2e           # Run Playwright E2E smoke test against real tmux + Git + Preview Proxy
+```
+
+---
+
+## Security Highlights
+
+- **Browser Authentication**: `scrypt`-hashed credentials, `HttpOnly; Secure; SameSite=Strict` session cookies, mandatory `X-CSRF-Token` on all mutating endpoints, and per-route rate limiting (`5/min` on login, `300/min` on API).
+- **WebSocket Hardening**: Single-use 30-second purpose-scoped WS tickets (`events` vs `terminal`) + strict `Origin` header validation.
+- **Workspace Containment**: All file & Git endpoints enforce `fs.realpathSync` boundary verification inside the session `cwd`, blocking `../` traversal and symlink escapes.
+- **Preview Proxy Cookie Isolation**: `/preview/:nodeId/:port/*` strips Hub session cookies and `Authorization` headers before forwarding upstream, blocks upstream `Set-Cookie`, and enforces `CSP: frame-ancestors 'self'` + `X-Content-Type-Options: nosniff`.
+
+---
+
+## License
+
+MIT

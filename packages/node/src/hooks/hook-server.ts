@@ -1,0 +1,161 @@
+import crypto from 'node:crypto';
+import http from 'node:http';
+import { z } from 'zod';
+
+const ClaudeHookPayloadSchema = z
+  .object({
+    hook_event_name: z.string().min(1),
+    session_id: z.string().optional(),
+    cwd: z.string().optional(),
+    tool_name: z.string().optional(),
+    tool_input: z.unknown().optional(),
+    message: z.string().optional(),
+    notification_type: z.string().optional(),
+    error: z.string().optional(),
+  })
+  .passthrough();
+
+export type ClaudeHookPayload = z.infer<typeof ClaudeHookPayloadSchema>;
+
+export interface HookEventCallbackPayload {
+  readonly source: 'claude';
+  readonly hubSessionId: string | null;
+  readonly externalSessionId: string | null;
+  readonly cwd: string | null;
+  readonly eventName: string;
+  readonly payload: ClaudeHookPayload;
+  readonly ts: number;
+}
+
+export class LocalHookServer {
+  private readonly secret: string;
+  private readonly onHook: (event: HookEventCallbackPayload) => void;
+  private server: http.Server | null = null;
+  private boundPort = 0;
+
+  public constructor(options: {
+    readonly secret?: string;
+    readonly onHook: (event: HookEventCallbackPayload) => void;
+  }) {
+    this.secret = options.secret ?? crypto.randomBytes(24).toString('hex');
+    this.onHook = options.onHook;
+  }
+
+  public getSecret(): string {
+    return this.secret;
+  }
+
+  public getPort(): number {
+    return this.boundPort;
+  }
+
+  public getHookUrl(): string {
+    return `http://127.0.0.1:${this.boundPort}/hooks/claude`;
+  }
+
+  public async start(port = 0): Promise<number> {
+    if (this.server) {
+      return this.boundPort;
+    }
+    this.server = http.createServer((req, res) => {
+      void this.handleRequest(req, res);
+    });
+    await new Promise<void>((resolve, reject) => {
+      this.server!.once('error', reject);
+      this.server!.listen(port, '127.0.0.1', () => {
+        const addr = this.server!.address();
+        this.boundPort = typeof addr === 'object' && addr ? addr.port : port;
+        resolve();
+      });
+    });
+    return this.boundPort;
+  }
+
+  public async stop(): Promise<void> {
+    if (!this.server) {
+      return;
+    }
+    const srv = this.server;
+    this.server = null;
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+
+  private async handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    if (req.method !== 'POST' || !req.url?.startsWith('/hooks/claude')) {
+      res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Not found' }));
+      return;
+    }
+
+    const providedSecret = req.headers['x-agent-hook-secret'];
+    if (typeof providedSecret !== 'string' || !safeEqual(providedSecret, this.secret)) {
+      res.writeHead(401, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+
+    const body = await readBody(req, 256 * 1024);
+    if (body === null) {
+      res.writeHead(413, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Payload too large' }));
+      return;
+    }
+
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(body);
+    } catch {
+      res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Invalid JSON' }));
+      return;
+    }
+
+    const result = ClaudeHookPayloadSchema.safeParse(parsedJson);
+    if (!result.success) {
+      res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Invalid hook payload' }));
+      return;
+    }
+
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const hubSessionId =
+      url.searchParams.get('sessionId') ??
+      (typeof req.headers['x-agent-session-id'] === 'string'
+        ? req.headers['x-agent-session-id']
+        : null);
+
+    this.onHook({
+      source: 'claude',
+      hubSessionId,
+      externalSessionId: result.data.session_id ?? null,
+      cwd: result.data.cwd ?? null,
+      eventName: result.data.hook_event_name,
+      payload: result.data,
+      ts: Date.now(),
+    });
+
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true }));
+  }
+}
+
+function readBody(req: http.IncomingMessage, maxBytes: number): Promise<string | null> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on('data', (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        resolve(null);
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', () => resolve(null));
+  });
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(bufA, bufB);
+}

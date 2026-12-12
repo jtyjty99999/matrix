@@ -1,0 +1,262 @@
+#!/usr/bin/env node
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createHubServer, HubDatabase, HubEventBus, NodeRegistry } from '@agent-hub/hub';
+import { NodeRuntime, WsNodeClient } from '@agent-hub/node';
+import { toErrorMessage } from '@agent-hub/shared';
+import { getDefaultDataDir, loadHubConfig, saveHubConfig } from './config.js';
+
+function writeOut(line: string): void {
+  process.stdout.write(`${line}\n`);
+}
+
+function writeErr(line: string): void {
+  process.stderr.write(`${line}\n`);
+}
+
+function parseFlags(args: readonly string[]): Record<string, string | boolean> {
+  const flags: Record<string, string | boolean> = {};
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (!arg || !arg.startsWith('--')) {
+      continue;
+    }
+    const stripped = arg.slice(2);
+    const eqIdx = stripped.indexOf('=');
+    if (eqIdx >= 0) {
+      flags[stripped.slice(0, eqIdx)] = stripped.slice(eqIdx + 1);
+      continue;
+    }
+    const next = args[i + 1];
+    if (next && !next.startsWith('--')) {
+      flags[stripped] = next;
+      i += 1;
+    } else {
+      flags[stripped] = true;
+    }
+  }
+  return flags;
+}
+
+function findWebDistDir(): string | undefined {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(currentDir, '../../web/dist'),
+    path.resolve(process.cwd(), 'packages/web/dist'),
+  ];
+  return candidates.find((p) => fs.existsSync(path.join(p, 'index.html')));
+}
+
+function printHelp(): void {
+  writeOut(
+    [
+      'Agent Hub — Multi-Machine Coding Agent Session Manager',
+      '',
+      'Usage:',
+      '  agent-hub init [--username admin] [--password <pass>] [--data-dir <dir>]',
+      '  agent-hub hub start [--host 127.0.0.1] [--port 7777] [--no-local-node] [--secure-cookies]',
+      '  agent-hub node pair --name <node-name> [--data-dir <dir>]',
+      '  agent-hub node start --hub <wss://host/ws/node> --node-id <id> --token <token> [--name <name>]',
+    ].join('\n'),
+  );
+}
+
+async function runInit(flags: Record<string, string | boolean>): Promise<void> {
+  const dataDir = typeof flags['data-dir'] === 'string' ? flags['data-dir'] : getDefaultDataDir();
+  const username = typeof flags['username'] === 'string' ? flags['username'] : 'admin';
+  const password =
+    typeof flags['password'] === 'string'
+      ? flags['password']
+      : process.env['AGENT_HUB_ADMIN_PASSWORD'] ?? crypto.randomBytes(12).toString('base64url');
+
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const dbPath = path.join(dataDir, 'hub.sqlite');
+  const hub = await createHubServer({
+    dbPath,
+    adminUsername: username,
+    adminPassword: password,
+  });
+  await hub.stop();
+
+  const existing = loadHubConfig(dataDir);
+  saveHubConfig({ ...existing, dataDir, adminUsername: username });
+
+  writeOut(`Initialized Agent Hub in ${dataDir}`);
+  writeOut(`Admin username: ${username}`);
+  if (typeof flags['password'] !== 'string' && !process.env['AGENT_HUB_ADMIN_PASSWORD']) {
+    writeOut(`Generated admin password (save this now): ${password}`);
+  }
+}
+
+async function runHubStart(flags: Record<string, string | boolean>): Promise<void> {
+  const dataDir = typeof flags['data-dir'] === 'string' ? flags['data-dir'] : getDefaultDataDir();
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const config = loadHubConfig(dataDir);
+  const host =
+    typeof flags['host'] === 'string'
+      ? flags['host']
+      : (process.env['AGENT_HUB_HOST'] ?? config.host);
+  const port =
+    typeof flags['port'] === 'string'
+      ? Number.parseInt(flags['port'], 10)
+      : process.env['AGENT_HUB_PORT']
+        ? Number.parseInt(process.env['AGENT_HUB_PORT'], 10)
+        : config.port;
+  const withLocalNode = flags['no-local-node'] !== true;
+  const secureCookies =
+    flags['secure-cookies'] === true ||
+    process.env['AGENT_HUB_SECURE_COOKIES'] === 'true' ||
+    config.secureCookies;
+  const allowedOriginsRaw = process.env['AGENT_HUB_ALLOWED_ORIGINS'];
+  const allowedOrigins = allowedOriginsRaw
+    ? allowedOriginsRaw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : config.allowedOrigins;
+
+  const dbPath = path.join(dataDir, 'hub.sqlite');
+  const bootstrapUser = process.env['AGENT_HUB_ADMIN_USER'];
+  const bootstrapPass = process.env['AGENT_HUB_ADMIN_PASSWORD'];
+
+  const hub = await createHubServer({
+    dbPath,
+    adminUsername: bootstrapUser,
+    adminPassword: bootstrapPass,
+    secureCookies,
+    allowedOrigins,
+    webDistDir: findWebDistDir(),
+    embeddedNode: withLocalNode
+      ? {
+          nodeId: 'local',
+          nodeName: os.hostname(),
+          hubUrl: `http://${host}:${port}`,
+        }
+      : undefined,
+    logger: flags['verbose'] === true,
+  });
+
+  if (hub.db.countUsers() === 0) {
+    const generated = crypto.randomBytes(12).toString('base64url');
+    await hub.auth.ensureAdminUser('admin', generated);
+    writeOut(`No admin user existed. Created user "admin" with password: ${generated}`);
+  }
+
+  const address = await hub.start(host, port);
+  writeOut(`Agent Hub listening at ${address} (localNode=${withLocalNode ? 'enabled' : 'disabled'})`);
+
+  const shutdown = async (): Promise<void> => {
+    writeOut('Shutting down Agent Hub...');
+    await hub.stop();
+    process.exit(0);
+  };
+  process.once('SIGINT', () => void shutdown());
+  process.once('SIGTERM', () => void shutdown());
+}
+
+function runNodePair(flags: Record<string, string | boolean>): void {
+  const dataDir = typeof flags['data-dir'] === 'string' ? flags['data-dir'] : getDefaultDataDir();
+  const name = typeof flags['name'] === 'string' ? flags['name'] : '';
+  if (!name) {
+    throw new Error('Missing required --name <node-name>');
+  }
+  const dbPath = path.join(dataDir, 'hub.sqlite');
+  const db = new HubDatabase(dbPath);
+  try {
+    const registry = new NodeRegistry(db, new HubEventBus(db));
+    const { node, token } = registry.createRemoteNodePairing(name);
+    writeOut(`Paired remote node "${node.name}"`);
+    writeOut(`  Node ID: ${node.id}`);
+    writeOut(`  Token:   ${token}`);
+    writeOut('');
+    writeOut('Start the remote daemon with:');
+    writeOut(
+      `  agent-hub node start --hub wss://<your-hub-domain>/ws/node --node-id ${node.id} --token ${token}`,
+    );
+  } finally {
+    db.close();
+  }
+}
+
+async function runNodeStart(flags: Record<string, string | boolean>): Promise<void> {
+  const hubWsUrl =
+    typeof flags['hub'] === 'string' ? flags['hub'] : (process.env['AGENT_HUB_WS_URL'] ?? '');
+  const nodeId =
+    typeof flags['node-id'] === 'string' ? flags['node-id'] : (process.env['AGENT_NODE_ID'] ?? '');
+  const token =
+    typeof flags['token'] === 'string' ? flags['token'] : (process.env['AGENT_NODE_TOKEN'] ?? '');
+  const name = typeof flags['name'] === 'string' ? flags['name'] : os.hostname();
+  const socketName = typeof flags['tmux-socket'] === 'string' ? flags['tmux-socket'] : undefined;
+
+  if (!hubWsUrl || !nodeId || !token) {
+    throw new Error('Required: --hub <ws(s)://.../ws/node> --node-id <id> --token <token>');
+  }
+
+  const runtime = new NodeRuntime({
+    nodeId,
+    nodeName: name,
+    hubUrl: hubWsUrl,
+    socketName,
+  });
+  const client = new WsNodeClient({
+    hubWsUrl,
+    nodeId,
+    token,
+    runtime,
+    onConnected: () => {
+      writeOut(`[agent-node:${nodeId}] connected to Hub`);
+    },
+    onDisconnected: (reason) => {
+      writeOut(`[agent-node:${nodeId}] disconnected (${reason}), reconnecting...`);
+    },
+  });
+
+  await runtime.start();
+  client.start();
+  writeOut(`Agent Node "${name}" (${nodeId}) connecting to ${hubWsUrl}`);
+
+  const shutdown = async (): Promise<void> => {
+    writeOut('Shutting down Agent Node...');
+    client.stop();
+    await runtime.stop();
+    process.exit(0);
+  };
+  process.once('SIGINT', () => void shutdown());
+  process.once('SIGTERM', () => void shutdown());
+}
+
+async function main(): Promise<void> {
+  const [, , cmd, subcmd, ...rest] = process.argv;
+  if (!cmd || cmd === '--help' || cmd === '-h') {
+    printHelp();
+    return;
+  }
+
+  if (cmd === 'init') {
+    await runInit(parseFlags([subcmd ?? '', ...rest].filter(Boolean)));
+    return;
+  }
+  if (cmd === 'hub' && subcmd === 'start') {
+    await runHubStart(parseFlags(rest));
+    return;
+  }
+  if (cmd === 'node' && subcmd === 'pair') {
+    runNodePair(parseFlags(rest));
+    return;
+  }
+  if (cmd === 'node' && subcmd === 'start') {
+    await runNodeStart(parseFlags(rest));
+    return;
+  }
+
+  printHelp();
+  process.exitCode = 1;
+}
+
+main().catch((err) => {
+  writeErr(`Error: ${toErrorMessage(err)}`);
+  process.exit(1);
+});

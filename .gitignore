@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+.vite/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env
+.env.local
+.DS_Store
+playwright-report/
+test-results/
+*.tsbuildinfo

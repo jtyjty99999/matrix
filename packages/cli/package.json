@@ -1,0 +1,20 @@
+{
+  "name": "@agent-hub/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "agent-hub": "./dist/index.js"
+  },
+  "scripts": {
+    "dev": "tsx src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@agent-hub/hub": "workspace:*",
+    "@agent-hub/node": "workspace:*",
+    "@agent-hub/shared": "workspace:*",
+    "zod": "^3.24.2"
+  }
+}

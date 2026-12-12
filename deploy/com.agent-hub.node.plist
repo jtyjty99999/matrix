@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- macOS launchd agent for 24/7 Agent Node daemon -->
+<!-- Install to ~/Library/LaunchAgents/com.agent-hub.node.plist and run: launchctl load -w ~/Library/LaunchAgents/com.agent-hub.node.plist -->
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>com.agent-hub.node</string>
+    <key>ProgramArguments</key>
+    <array>
+      <string>/usr/bin/env</string>
+      <string>agent-hub</string>
+      <string>node</string>
+      <string>start</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+      <key>AGENT_HUB_WS_URL</key>
+      <string>wss://hub.example.com/ws/node</string>
+      <key>AGENT_NODE_ID</key>
+      <string>node_replace_me</string>
+      <key>AGENT_NODE_TOKEN</key>
+      <string>replace_me</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/tmp/agent-hub-node.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/agent-hub-node.err.log</string>
+  </dict>
+</plist>

@@ -220,7 +220,12 @@ export const TRANSLATIONS = {
     'diff.commentPlaceholder': 'Comment on {file} and send to agent…',
     'diff.sendToChat': 'Send to Chat',
 
-    'files.selectPrompt': 'Select a file to preview its content safely inside the workspace sandbox.',
+    'files.selectPrompt':
+      'Select a file to preview its content safely inside the workspace sandbox.',
+    'files.back': 'Back',
+    'files.preview': 'Preview',
+    'files.source': 'Source',
+    'files.outsideWorkspace': 'Blocked link pointing outside the session workspace.',
 
     'preview.portPlaceholder': 'Port…',
     'preview.open': 'Open',
@@ -445,6 +450,10 @@ export const TRANSLATIONS = {
     'diff.sendToChat': '发给对话',
 
     'files.selectPrompt': '选择一个文件，在工作区路径沙箱内安全预览其内容。',
+    'files.back': '返回',
+    'files.preview': '预览',
+    'files.source': '源码',
+    'files.outsideWorkspace': '已拦截指向当前工作区目录之外的链接。',
 
     'preview.portPlaceholder': '端口号…',
     'preview.open': '打开',

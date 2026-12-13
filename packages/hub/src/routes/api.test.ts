@@ -252,6 +252,41 @@ describe('Hub REST API + embedded local Node full lifecycle', () => {
     );
     expect(traversalRes.status).toBeGreaterThanOrEqual(400);
 
+    // Raw file serving (for relative images, CSS, and sandboxed HTML previews)
+    fs.mkdirSync(path.join(tempRepo, 'docs', 'images'), { recursive: true });
+    const tinyPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    fs.writeFileSync(path.join(tempRepo, 'docs', 'images', 'pixel.png'), tinyPng);
+    fs.writeFileSync(
+      path.join(tempRepo, 'docs', 'page.html'),
+      '<html><head><link rel="stylesheet" href="./style.css"></head><body><img src="./images/pixel.png"></body></html>',
+      'utf8',
+    );
+
+    const rawPngRes = await fetch(`${baseUrl}/api/sessions/${sid}/files/raw/docs/images/pixel.png`, {
+      headers: authHeaders(),
+    });
+    expect(rawPngRes.status).toBe(200);
+    expect(rawPngRes.headers.get('content-type')).toBe('image/png');
+    expect(rawPngRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(rawPngRes.headers.get('content-security-policy')).toContain("default-src 'none'");
+    expect(Buffer.from(await rawPngRes.arrayBuffer())).toEqual(tinyPng);
+
+    const rawHtmlRes = await fetch(`${baseUrl}/api/sessions/${sid}/files/raw/docs/page.html`, {
+      headers: authHeaders(),
+    });
+    expect(rawHtmlRes.status).toBe(200);
+    expect(rawHtmlRes.headers.get('content-type')).toContain('text/html');
+    expect(await rawHtmlRes.text()).toContain('./images/pixel.png');
+
+    const rawTraversalRes = await fetch(
+      `${baseUrl}/api/sessions/${sid}/files/raw/..%2F..%2Fetc%2Fpasswd`,
+      { headers: authHeaders() },
+    );
+    expect(rawTraversalRes.status).toBe(403);
+
     // Git status + diff
     fs.writeFileSync(path.join(tempRepo, 'README.md'), '# Demo\nUpdated line\n', 'utf8');
     fs.writeFileSync(path.join(tempRepo, 'newfile.txt'), 'untracked content\n', 'utf8');

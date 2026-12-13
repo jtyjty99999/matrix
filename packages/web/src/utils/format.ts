@@ -6,6 +6,12 @@ import type {
   TerminalRecord,
   TokenUsage,
 } from '@agent-hub/shared';
+import { rewriteMarkdownWorkspaceHtml } from './workspace-links.js';
+
+export interface MarkdownWorkspaceContext {
+  readonly sessionId: string;
+  readonly currentFilePath: string;
+}
 
 const STATUS_PRIORITY: Record<SessionStatus, number> = {
   waiting_approval: 0,
@@ -15,9 +21,16 @@ const STATUS_PRIORITY: Record<SessionStatus, number> = {
   offline: 4,
 };
 
-export function renderSafeMarkdown(markdown: string): string {
+export function renderSafeMarkdown(
+  markdown: string,
+  workspace?: MarkdownWorkspaceContext,
+): string {
   const rendered = marked.parse(markdown, { async: false, breaks: true, gfm: true });
-  return DOMPurify.sanitize(typeof rendered === 'string' ? rendered : '');
+  const sanitized = DOMPurify.sanitize(typeof rendered === 'string' ? rendered : '');
+  if (!workspace) {
+    return sanitized;
+  }
+  return rewriteMarkdownWorkspaceHtml(sanitized, workspace.sessionId, workspace.currentFilePath);
 }
 
 export function formatRelativeTime(timestampMs: number, nowMs = Date.now()): string {

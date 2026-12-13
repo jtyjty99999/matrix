@@ -6,7 +6,7 @@ import { resolveSafePath } from './path-guard.js';
 
 const MAX_DIR_ENTRIES = 500;
 const MAX_TEXT_BYTES = 512 * 1024;
-const MAX_BINARY_BYTES = 2 * 1024 * 1024;
+const MAX_BINARY_BYTES = 5 * 1024 * 1024;
 
 const MIME_BY_EXT: Record<string, { mime: string; binary: boolean }> = {
   '.ts': { mime: 'text/typescript', binary: false },
@@ -20,6 +20,8 @@ const MIME_BY_EXT: Record<string, { mime: string; binary: boolean }> = {
   '.html': { mime: 'text/html', binary: false },
   '.htm': { mime: 'text/html', binary: false },
   '.css': { mime: 'text/css', binary: false },
+  '.xml': { mime: 'application/xml', binary: false },
+  '.csv': { mime: 'text/csv', binary: false },
   '.yml': { mime: 'text/yaml', binary: false },
   '.yaml': { mime: 'text/yaml', binary: false },
   '.toml': { mime: 'text/plain', binary: false },
@@ -35,6 +37,14 @@ const MIME_BY_EXT: Record<string, { mime: string; binary: boolean }> = {
   '.jpeg': { mime: 'image/jpeg', binary: true },
   '.gif': { mime: 'image/gif', binary: true },
   '.webp': { mime: 'image/webp', binary: true },
+  '.ico': { mime: 'image/x-icon', binary: true },
+  '.avif': { mime: 'image/avif', binary: true },
+  '.woff': { mime: 'font/woff', binary: true },
+  '.woff2': { mime: 'font/woff2', binary: true },
+  '.ttf': { mime: 'font/ttf', binary: true },
+  '.otf': { mime: 'font/otf', binary: true },
+  '.mp4': { mime: 'video/mp4', binary: true },
+  '.webm': { mime: 'video/webm', binary: true },
   '.pdf': { mime: 'application/pdf', binary: true },
 };
 

@@ -403,6 +403,51 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRoutesDeps): vo
     return sendOk(reply, content);
   });
 
+  app.get('/api/sessions/:id/files/raw/*', async (req, reply) => {
+    requireAuth(req, auth, false);
+    const params = z
+      .object({
+        id: z.string().min(1),
+        '*': z.string().min(1),
+      })
+      .parse(req.params);
+    const relPath = decodeRawFilePath(params['*']);
+    const existing = db.findSessionById(params.id);
+    if (!existing) {
+      throw new AppError('NOT_FOUND', `Session ${params.id} not found`);
+    }
+    const conn = registry.getConnection(existing.nodeId);
+    const file = await conn.callRpc<{
+      path: string;
+      mimeType: string;
+      encoding: 'utf8' | 'base64';
+      content: string;
+    }>('files.read', { sessionId: params.id, path: relPath });
+
+    const contentType =
+      file.encoding === 'utf8' &&
+      (file.mimeType.startsWith('text/') ||
+        file.mimeType === 'application/json' ||
+        file.mimeType === 'image/svg+xml' ||
+        file.mimeType === 'application/xml')
+        ? `${file.mimeType}; charset=utf-8`
+        : file.mimeType;
+
+    reply
+      .header('Content-Type', contentType)
+      .header('Cache-Control', 'private, no-cache')
+      .header('X-Content-Type-Options', 'nosniff')
+      .header(
+        'Content-Security-Policy',
+        "default-src 'none'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; media-src 'self' data: blob:; frame-ancestors 'self'; form-action 'none'; base-uri 'self'",
+      );
+
+    if (file.encoding === 'base64') {
+      return reply.send(Buffer.from(file.content, 'base64'));
+    }
+    return reply.send(file.content);
+  });
+
   app.get('/api/sessions/:id/git/status', async (req, reply) => {
     requireAuth(req, auth, false);
     const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
@@ -444,4 +489,25 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRoutesDeps): vo
       .parse(req.query);
     return sendOk(reply, db.listRecentEvents(limit));
   });
+}
+
+function decodeRawFilePath(wildcardPath: string): string {
+  const segments = wildcardPath.split('/').filter((s) => s.length > 0);
+  if (segments.length === 0) {
+    throw new AppError('BAD_REQUEST', 'File path is required');
+  }
+  const decoded: string[] = [];
+  for (const seg of segments) {
+    let part: string;
+    try {
+      part = decodeURIComponent(seg);
+    } catch {
+      throw new AppError('BAD_REQUEST', 'Malformed URL encoding in file path');
+    }
+    if (!part || part === '.' || part === '..' || part.includes('\0') || part.includes('/')) {
+      throw new AppError('FORBIDDEN', 'Invalid path segment');
+    }
+    decoded.push(part);
+  }
+  return decoded.join('/');
 }

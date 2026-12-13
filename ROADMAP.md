@@ -8,6 +8,7 @@ Below is the planned evolution toward a full-featured **AI Engineering Organizat
 
 ## v0.2 — Multi-Machine Polish & Developer Ergonomics (Next)
 
+- **Pluggable Session Backends & Rex Support**: Abstract `@agent-hub/node` behind `SessionBackendDriver` + `TerminalStreamDriver` (`--backend tmux|rex|auto`) to support **Rex** (Superlogical's libghostty persistent session server) alongside `tmux`, starting with a `rex` CLI + `rex events` + snapshot-console MVP (Phase 1) and followed by native Rex Server Unix Socket streaming for full interactive Web Terminal without `node-pty` (Phase 2). See the full design proposal in [`docs/roadmap/rex-backend-design.md`](./docs/roadmap/rex-backend-design.md).
 - **Multi-Pane & Window Support**: Inspect and switch between multiple `tmux` windows/panes inside a single session, plus side-by-side Chat + Terminal split view on wide screens.
 - **Enhanced Diff & File Review**:
   - Inline line-level diff annotations (click any diff line number to attach a comment directly to that hunk).

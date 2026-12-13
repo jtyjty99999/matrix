@@ -318,8 +318,17 @@ You can open Matrix on your phone in seconds without typing URLs or passwords:
 
 ## 9. Connecting Remote Machines (Including Tailscale Pairing)
 
-### General Pairing Workflow
-1. On the Hub (via Web UI **Nodes** modal or CLI):
+### Option A: One-Click Pairing in Web UI — Connected Machines (Nodes) (Recommended)
+
+1. Click the **Server icon** in the sidebar header to open **Connected Machines (Nodes)**.
+2. Enter a name for the new remote machine (e.g. `gpu-box`) and click **Generate Credentials**. For an existing remote node whose token was lost or needs rotation, click **New Token** on that row (the previous token is revoked immediately).
+3. The modal automatically discovers reachable Hub addresses (**prioritizing Tailscale `100.x.y.z`** over Wi-Fi/LAN, with one-click address chips plus a custom `wss://` input; if the Hub only listens on `127.0.0.1`, it shows a loopback warning with a copyable `--host 0.0.0.0` restart command).
+4. Copy the generated `agent-node` startup command—toggle between **Quick Start (Foreground)** and **Background Daemon (`.env` · Recommended)** so tokens never appear in `ps`, alongside a one-line `curl /api/health` connectivity check.
+5. Paste and run the command inside the built `matrix` repository on your remote machine. As soon as `agent-node` connects, the machine turns green (**online**) in the modal and all of its `tmux` windows appear in the Roster.
+
+### Option B: CLI Pairing (Headless Servers)
+
+1. On the Hub host:
    ```bash
    node packages/cli/dist/index.js node pair --name workstation-linux
    ```
@@ -338,19 +347,11 @@ You can open Matrix on your phone in seconds without typing URLs or passwords:
 
 When both your Hub and remote machine are in the same Tailscale tailnet, WireGuard encrypts all traffic end-to-end and the remote machine needs **zero inbound ports**—it connects outbound to the Hub:
 
-1. **On the Hub host — verify bind address & Tailscale IP**:
-   - Start the Hub bound to `0.0.0.0` (or your Hub's Tailscale IP):
-     ```bash
-     node packages/cli/dist/index.js hub start --host 0.0.0.0 --port 7777
-     ```
-   - Check the Hub's Tailscale IPv4 address (`100.x.y.z`):
-     ```bash
-     tailscale ip -4
-     ```
-   - Issue a remote node pairing token:
-     ```bash
-     node packages/cli/dist/index.js node pair --name gpu-box
-     ```
+1. **On the Hub host — bind to `0.0.0.0` and generate credentials in the Web UI**:
+   ```bash
+   node packages/cli/dist/index.js hub start --host 0.0.0.0 --port 7777
+   ```
+   Open **Connected Machines (Nodes)** in the Matrix sidebar → enter your remote machine name (e.g. `gpu-box`) → click **Generate Credentials**. The modal automatically selects your Hub's Tailscale address (`ws://100.x.y.z:7777/ws/node`, verifiable via `tailscale ip -4`) and produces a ready-to-paste command.
 
 2. **On the remote machine — build & verify connectivity**:
    ```bash
@@ -358,36 +359,36 @@ When both your Hub and remote machine are in the same Tailscale tailnet, WireGua
    cd matrix
    pnpm install && pnpm build
 
-   # Verify the remote machine can reach the Hub over Tailscale
-   curl http://<hub-tailscale-ip>:7777/api/health
+   # Verify the remote machine can reach the Hub over Tailscale (copyable from the modal)
+   curl -fsS http://<hub-tailscale-ip>:7777/api/health
    # Expected: {"success":true,"data":{"status":"ok",...}}
    ```
 
-3. **Start `agent-node` on the remote machine**:
-   ```bash
-   node packages/cli/dist/index.js node start \
-     --hub ws://<hub-tailscale-ip>:7777/ws/node \
-     --node-id node_xxxxxxxx \
-     --token <token-from-step-1> \
-     --name gpu-box
-   ```
-   Once you see `[agent-node:node_xxxxxxxx] connected to Hub`, refresh Matrix in your browser—the remote node and all of its `tmux` windows appear immediately.
+3. **Paste and run the `agent-node` command from the modal on your remote machine**:
+   - Foreground quick start:
+     ```bash
+     node packages/cli/dist/index.js node start \
+       --hub ws://<hub-tailscale-ip>:7777/ws/node \
+       --node-id node_xxxxxxxx \
+       --token <token-from-step-1> \
+       --name gpu-box
+     ```
+   - Background daemon (recommended — switch to **Background Daemon (.env)** in the modal to copy):
+     ```bash
+     cat <<'EOF' > ~/.agent-hub-node.env
+     AGENT_HUB_WS_URL=ws://<hub-tailscale-ip>:7777/ws/node
+     AGENT_NODE_ID=node_xxxxxxxx
+     AGENT_NODE_TOKEN=<your-token>
+     EOF
+     chmod 600 ~/.agent-hub-node.env
 
-4. **Recommended — run in the background with an env file (keeps the token out of `ps`)**:
-   ```bash
-   cat <<'EOF' > ~/.agent-hub-node.env
-   AGENT_HUB_WS_URL=ws://<hub-tailscale-ip>:7777/ws/node
-   AGENT_NODE_ID=node_xxxxxxxx
-   AGENT_NODE_TOKEN=<your-token>
-   EOF
-   chmod 600 ~/.agent-hub-node.env
+     set -a && source ~/.agent-hub-node.env && set +a
+     nohup node packages/cli/dist/index.js node start --name gpu-box > /tmp/matrix-node.log 2>&1 < /dev/null &
+     ```
+   Once you see `[agent-node:node_xxxxxxxx] connected to Hub`, the remote node and all of its `tmux` windows appear immediately in Matrix.
 
-   set -a && source ~/.agent-hub-node.env && set +a
-   nohup node ~/matrix/packages/cli/dist/index.js node start --name gpu-box > /tmp/matrix-node.log 2>&1 < /dev/null &
-   ```
-
-5. **Notes & Troubleshooting**:
-   - **Optional `wss://` via MagicDNS**: If you prefer TLS over Tailscale, run `tailscale serve --bg 7777` on the Hub host and pass `--hub wss://<hub-magicdns-hostname>/ws/node` on the remote node.
+4. **Notes & Troubleshooting**:
+   - **Optional `wss://` via MagicDNS**: If you prefer TLS over Tailscale, run `tailscale serve --bg 7777` on the Hub host, enter `wss://<hub-magicdns-hostname>/ws/node` into the Hub Address field in **Connected Machines (Nodes)**, and copy the updated command.
    - **Run as your regular user (never `sudo` / `root`)**: `tmux` sockets, `~/.claude`, and `~/.dsh` are isolated per OS user. Always start `node start` as the same user who runs `tmux` and your coding agents.
    - **Health check unreachable**: Confirm the Hub is not bound exclusively to `127.0.0.1`, that the Hub host firewall allows inbound TCP `7777` for `node`, and that your Tailscale ACLs allow traffic between both devices.
 

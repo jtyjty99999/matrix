@@ -345,13 +345,35 @@ describe('Hub REST API + embedded local Node full lifecycle', () => {
     });
     expect(eventsRes.status).toBe(200);
 
-    // Pair and delete a remote node + 404 delete
+    // Pair, rotate token, and delete a remote node + local/404 guards
     const pairRes = await fetch(`${baseUrl}/api/nodes`, {
       method: 'POST',
       headers: authHeaders(true, true),
       body: JSON.stringify({ name: 'temp-node' }),
     });
-    const pairJson = (await pairRes.json()) as { data: { node: { id: string } } };
+    const pairJson = (await pairRes.json()) as {
+      data: { node: { id: string }; token: string };
+    };
+    expect(pairRes.status).toBe(201);
+    expect(pairJson.data.token.length).toBeGreaterThan(20);
+
+    const rotateRes = await fetch(`${baseUrl}/api/nodes/${pairJson.data.node.id}/rotate-token`, {
+      method: 'POST',
+      headers: authHeaders(true),
+    });
+    expect(rotateRes.status).toBe(200);
+    const rotateJson = (await rotateRes.json()) as {
+      data: { node: { id: string }; token: string };
+    };
+    expect(rotateJson.data.node.id).toBe(pairJson.data.node.id);
+    expect(rotateJson.data.token).not.toBe(pairJson.data.token);
+
+    const rotateLocalRes = await fetch(`${baseUrl}/api/nodes/local/rotate-token`, {
+      method: 'POST',
+      headers: authHeaders(true),
+    });
+    expect(rotateLocalRes.status).toBe(400);
+
     const delNodeRes = await fetch(`${baseUrl}/api/nodes/${pairJson.data.node.id}`, {
       method: 'DELETE',
       headers: authHeaders(true),

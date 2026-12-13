@@ -160,6 +160,7 @@ export function RosterPanel({
             type="button"
             onClick={onOpenNodes}
             title={t('roster.manageNodes')}
+            data-testid="open-nodes-btn"
             className="rounded-lg border border-slate-700/80 bg-slate-800/60 p-1.5 text-slate-300 transition hover:border-slate-600 hover:text-white"
           >
             <Server className="h-4 w-4" />

@@ -210,6 +210,13 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRoutesDeps): vo
     return sendOk(reply, paired, 201);
   });
 
+  app.post('/api/nodes/:nodeId/rotate-token', async (req, reply) => {
+    requireAuth(req, auth, true);
+    const { nodeId } = z.object({ nodeId: z.string().min(1) }).parse(req.params);
+    const rotated = registry.rotateRemoteNodeToken(nodeId);
+    return sendOk(reply, rotated);
+  });
+
   app.delete('/api/nodes/:nodeId', async (req, reply) => {
     requireAuth(req, auth, true);
     const { nodeId } = z.object({ nodeId: z.string().min(1) }).parse(req.params);

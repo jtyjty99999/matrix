@@ -708,6 +708,11 @@ export function App() {
             await loadInitialData();
             return paired;
           }}
+          onRotateNodeToken={async (nodeId) => {
+            const rotated = await apiClient.rotateNodeToken(nodeId);
+            await loadInitialData();
+            return rotated;
+          }}
           onDeleteNode={async (nodeId) => {
             await apiClient.deleteNode(nodeId);
             await loadInitialData();

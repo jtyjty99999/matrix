@@ -128,6 +128,14 @@ export class ApiClient {
     return this.request<{ node: NodeSummary; token: string }>('POST', '/api/nodes', { name });
   }
 
+  public async rotateNodeToken(nodeId: string): Promise<{ node: NodeSummary; token: string }> {
+    return this.request<{ node: NodeSummary; token: string }>(
+      'POST',
+      `/api/nodes/${encodeURIComponent(nodeId)}/rotate-token`,
+      {},
+    );
+  }
+
   public async deleteNode(nodeId: string): Promise<void> {
     await this.request('DELETE', `/api/nodes/${encodeURIComponent(nodeId)}`);
   }

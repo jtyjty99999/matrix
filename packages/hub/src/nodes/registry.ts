@@ -383,6 +383,32 @@ export class NodeRegistry {
     return { node: this.toNodeSummary(record), token: rawToken };
   }
 
+  public rotateRemoteNodeToken(nodeId: string): {
+    readonly node: NodeSummary;
+    readonly token: string;
+  } {
+    const existing = this.db.findNodeById(nodeId);
+    if (!existing) {
+      throw new AppError('NOT_FOUND', `Node ${nodeId} not found`);
+    }
+    if (existing.kind !== 'remote') {
+      throw new AppError('BAD_REQUEST', 'Only remote nodes support pairing tokens');
+    }
+    const prev = this.connections.get(nodeId);
+    if (prev) {
+      prev.disconnect();
+      this.connections.delete(nodeId);
+    }
+    const rawToken = crypto.randomBytes(32).toString('base64url');
+    const updated: NodeRecord = {
+      ...existing,
+      tokenHash: sha256Hex(rawToken),
+      status: 'offline',
+    };
+    this.db.upsertNode(updated);
+    return { node: this.toNodeSummary(updated), token: rawToken };
+  }
+
   public authenticateNodeBearer(authHeader: string | undefined): NodeRecord | null {
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       return null;

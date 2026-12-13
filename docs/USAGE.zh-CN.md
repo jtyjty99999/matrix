@@ -316,8 +316,9 @@ Matrix 自动关联 `dsh` 进程与 `$DSH_HOME/sessions/--<projectKey(cwd)>--/<s
 
 ---
 
-## 9. 接入远程工作机
+## 9. 接入远程工作机（含 Tailscale 配对指南）
 
+### 通用配对步骤
 1. 在 Hub 侧（Web UI **Nodes** 弹窗或命令行）生成配对凭据：
    ```bash
    node packages/cli/dist/index.js node pair --name workstation-linux
@@ -332,6 +333,63 @@ Matrix 自动关联 `dsh` 进程与 `$DSH_HOME/sessions/--<projectKey(cwd)>--/<s
      --name workstation-linux
    ```
 3. 网络抖动或 Hub 重启时，远程节点会自动以指数退避重连。如需 24/7 开机自启，请参照 [`docs/DEPLOYMENT.zh-CN.md`](./DEPLOYMENT.zh-CN.md) 安装 `systemd`（Linux）或 `launchd`（macOS）服务模板。
+
+### 通过 Tailscale 快速配对（无需公网域名与端口映射）
+
+当 Hub 与远程工作机位于同一个 Tailscale tailnet 时，Tailscale 传输层本身已由 WireGuard 全程加密，远程工作机**无需开放任何入站端口**，直接主动连回 Hub 即可：
+
+1. **Hub 侧确认监听与 Tailscale IP**：
+   - 确保 Hub 以 `--host 0.0.0.0`（或绑定到本机 Tailscale IP）启动：
+     ```bash
+     node packages/cli/dist/index.js hub start --host 0.0.0.0 --port 7777
+     ```
+   - 查看 Hub 所在机器的 Tailscale IPv4 地址（`100.x.y.z`）：
+     ```bash
+     tailscale ip -4
+     ```
+   - 生成远程节点配对凭证：
+     ```bash
+     node packages/cli/dist/index.js node pair --name gpu-box
+     ```
+
+2. **远程工作机安装并验证连通性**：
+   ```bash
+   git clone https://github.com/jtyjty99999/matrix.git
+   cd matrix
+   pnpm install && pnpm build
+
+   # 测试远程机器通过 Tailscale 访问 Hub
+   curl http://<Hub的Tailscale-IP>:7777/api/health
+   # 正常返回：{"success":true,"data":{"status":"ok",...}}
+   ```
+
+3. **在远程工作机启动 `agent-node` 连接 Hub**：
+   ```bash
+   node packages/cli/dist/index.js node start \
+     --hub ws://<Hub的Tailscale-IP>:7777/ws/node \
+     --node-id node_xxxxxxxx \
+     --token <第1步生成的token> \
+     --name gpu-box
+   ```
+   看到 `[agent-node:node_xxxxxxxx] connected to Hub` 即表示接入成功，浏览器刷新后左侧看板会立即展示该远程节点及其上的全部 `tmux` 窗口。
+
+4. **推荐：使用环境变量文件后台常驻（避免 Token 暴露在 `ps` 进程列表中）**：
+   ```bash
+   cat <<'EOF' > ~/.agent-hub-node.env
+   AGENT_HUB_WS_URL=ws://<Hub的Tailscale-IP>:7777/ws/node
+   AGENT_NODE_ID=node_xxxxxxxx
+   AGENT_NODE_TOKEN=<你的token>
+   EOF
+   chmod 600 ~/.agent-hub-node.env
+
+   set -a && source ~/.agent-hub-node.env && set +a
+   nohup node ~/matrix/packages/cli/dist/index.js node start --name gpu-box > /tmp/matrix-node.log 2>&1 < /dev/null &
+   ```
+
+5. **常见注意事项**：
+   - **可选 `wss://` 域名**：如果希望使用 HTTPS/WSS，可在 Hub 侧运行 `tailscale serve --bg 7777`，远程节点将 `--hub` 改为 `wss://<Hub的MagicDNS域名>/ws/node` 即可。
+   - **使用日常普通用户启动（不要用 `sudo` / `root`）**：`tmux` socket 与 `~/.claude`、`~/.dsh` 均按系统用户隔离，必须使用运行 Agent 与 `tmux` 的同一系统用户启动 `node start`。
+   - **连通性排查**：若 `curl http://<Hub的Tailscale-IP>:7777/api/health` 不通，请确认 Hub 未绑定在 `127.0.0.1`、本机防火墙允许 `node` 接收 TCP `7777` 连接，以及 Tailscale ACL 放行了两台设备之间的通信。
 
 ---
 

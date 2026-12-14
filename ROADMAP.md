@@ -8,6 +8,7 @@ Below is the planned evolution toward a full-featured **AI Engineering Organizat
 
 ## v0.2 — Multi-Machine Polish & Developer Ergonomics (Next)
 
+- **Local Desktop App with Floating Summon Widget**: macOS / Windows / Linux desktop shell (Electron) that hosts a **desktop-floating orb/pill widget** — always-on-top, draggable, edge-snapping, showing live fleet attention (waiting-approval / error / running badges). **Click the orb (or press the global hotkey) to summon/dismiss the main Matrix workspace**, with system tray, native notifications, launch-at-login, and managed local Hub lifecycle (or remote Hub profile). See the full design proposal in [`docs/roadmap/desktop-app-design.md`](./docs/roadmap/desktop-app-design.md).
 - **Pluggable Session Backends & Rex Support**: Abstract `@agent-hub/node` behind `SessionBackendDriver` + `TerminalStreamDriver` (`--backend tmux|rex|auto`) to support **Rex** (Superlogical's libghostty persistent session server) alongside `tmux`, starting with a `rex` CLI + `rex events` + snapshot-console MVP (Phase 1) and followed by native Rex Server Unix Socket streaming for full interactive Web Terminal without `node-pty` (Phase 2). See the full design proposal in [`docs/roadmap/rex-backend-design.md`](./docs/roadmap/rex-backend-design.md).
 - **Multi-Pane & Window Support**: Inspect and switch between multiple `tmux` windows/panes inside a single session, plus side-by-side Chat + Terminal split view on wide screens.
 - **Enhanced Diff & File Review**:

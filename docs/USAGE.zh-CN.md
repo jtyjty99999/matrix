@@ -2,7 +2,7 @@
 
 > [English](./USAGE.md) · **简体中文**
 
-本指南覆盖 **Matrix (Agent Hub)** 的日常完整用法：环境安装、CLI 参数与环境变量、多机 `tmux` 会话管理、**Claude Code** 与 **DeepSeek Harness (`dsh`)** 原生日志对接、Git Diff 代码评审，以及远程 Web 应用实时预览。
+本指南覆盖 **Matrix (Agent Hub)** 的日常完整用法：环境安装、CLI 参数与环境变量、多机 `tmux` 会话管理、**Claude Code**、**OpenAI Codex CLI** 与 **DeepSeek Harness (`dsh`)** 原生日志对接、Git Diff 代码评审，以及远程 Web 应用实时预览。
 
 ---
 
@@ -14,6 +14,7 @@
 | **pnpm** | `>= 10` | Monorepo 包管理器 |
 | **tmux** | `>= 3.2` | 每台纳管机器上的持久化会话容器 |
 | **git** | `>= 2.30` | 用于 Git Diff 评审与 Git Worktree 分支隔离 |
+| **Agent CLI（可选）** | — | 按需在目标工作机安装并登录：Claude Code（`claude`）、OpenAI Codex CLI（`npm install -g @openai/codex` 后执行 `codex login`）或 DeepSeek Harness（`dsh`） |
 
 检查本机环境：
 
@@ -87,6 +88,7 @@ node packages/cli/dist/index.js hub start --host 127.0.0.1 --port 7777
 | `--token` | `AGENT_NODE_TOKEN` | 配对时颁发的一次性节点密钥 |
 | `--name` | — | 员工看板中显示的机器名称（默认取 `os.hostname()`） |
 | `--tmux-socket` | — | 可选的独立 `tmux -L <socket>` 服务名 |
+| `--codex-home` | `CODEX_HOME` | 自定义 Codex 主目录（默认 `~/.codex`），用于定位 `sessions/` rollout 日志 |
 
 ---
 
@@ -95,7 +97,7 @@ node packages/cli/dist/index.js hub start --host 127.0.0.1 --port 7777
 ### 创建新会话
 1. 在左侧员工看板（Roster）点击 **New**。
 2. 选择目标 **机器（Node）** 与 **Agent 运行时预设**（`Claude Code`、`DeepSeek Harness (dsh)`、`OpenAI Codex CLI`、`Generic Shell / CLI` 或 `Background Daemon`）。
-3. 填写 `tmux` 会话名、可选显示名称，以及目标机器上的工作目录（`cwd`）：可直接点击输入框右侧的 **「选择目录…」** 在目标机器上浏览目录（支持主目录、上级目录、路径输入跳转，只显示非隐藏子目录），无需手动输入绝对路径；也可继续手动粘贴路径。使用 Codex 预设前，请确保目标机器已安装并登录 Codex CLI（`npm install -g @openai/codex`，`codex --version` 可在该机器 `tmux` 的 `PATH` 中执行）。
+3. 填写 `tmux` 会话名、可选显示名称，以及目标机器上的工作目录（`cwd`）：可直接点击输入框右侧的 **「选择目录…」** 在目标机器上浏览目录（支持主目录、上级目录、路径输入跳转，只显示非隐藏子目录），无需手动输入绝对路径；也可继续手动粘贴路径。使用 Codex 预设前，请确保目标机器已安装并登录 Codex CLI（`npm install -g @openai/codex`，`codex --version` 可在该机器 `tmux` 的 `PATH` 中执行；首次使用请执行 `codex login` 或在 `~/.codex/config.toml` 中配置模型 Provider）。
 4. *（可选）* 勾选 **Isolate in a new Git Worktree branch** 并指定新分支名（例如 `agent/feat-oauth`）及基线引用（默认 `HEAD`）。Matrix 会自动执行 `git worktree add -b <branch>`，确保多个并发 Agent 互不污染工作区。
 
 ### 接管已有 `tmux` 会话
@@ -183,6 +185,9 @@ tmux new-session -d -s feat-auth -c ~/projects/my-repo "claude"
 # 或后台启动一个 DeepSeek Harness (dsh) 会话
 tmux new-session -d -s perf-tune -c ~/projects/my-repo "dsh"
 
+# 或后台启动一个 OpenAI Codex CLI 会话
+tmux new-session -d -s codex-api -c ~/projects/my-repo "codex"
+
 # 或新建交互式 Shell 会话后再在里面手动启动工具
 tmux new-session -s debug-api -c ~/projects/my-repo
 ```
@@ -229,10 +234,49 @@ Matrix 自动关联 `dsh` 进程与 `$DSH_HOME/sessions/--<projectKey(cwd)>--/<s
 - 将 `turn/start`、`turn/end`、`user/message`、`assistant/message`、`text-chunks`、`reasoning-chunks`、`tool/call`、`tool/result`、`approval/asked`、`approval/decided`、`session/title` 统一映射至 Chat 时间线。
 
 ### OpenAI Codex CLI (`codex`)
-Matrix 通过进程树识别 `codex` pane，并增量追踪 `${CODEX_HOME:-~/.codex}/sessions/YYYY/MM/DD/rollout-<timestamp>-<uuid>.jsonl`（自动兼容 `.jsonl.zst` 压缩、撕裂行与子代理过滤）：
-- 将 `response_item` 中的用户/助手消息、`function_call`（`exec_command` / `shell` / `apply_patch` / MCP 工具）与输出、以及 `event_msg` 的 `token_count` 用量映射为 Chat 时间线与 `usage`；过滤 `<environment_context>` 等注入文本，敏感凭据自动脱敏。
-- 读取 `turn_context` 中的 `approval_policy` / `sandbox_policy` 到会话元信息；重启后「恢复中心」自动生成 `codex resume '<thread-id>'` 续聊命令。
-- **可选 Codex Hooks**：Matrix 启动的会话会注入 `AGENT_HUB_CODEX_HOOK_URL` 与 `AGENT_HUB_HOOK_SECRET`，并提供 `node packages/cli/dist/index.js hook codex` 转发命令（从 stdin 读取 Codex hook JSON 并 POST 到本机 `/hooks/codex`）。在 `~/.codex/config.toml` 中按需加入（并在 Codex `/hooks` 中信任一次）：
+
+#### 安装与登录（目标工作机）
+Matrix 零配置观测 Codex，只需目标机器（含远程 Node）在 `tmux` 的 `PATH` 中可执行 `codex`：
+
+```bash
+npm install -g @openai/codex
+codex --version
+codex login   # 或按团队/网关要求在 ~/.codex/config.toml 配置模型 Provider
+# 在 tmux 中自检（Matrix 启动会话沿用同一环境）
+tmux new-session -d -s codex-check 'codex --version'
+```
+
+随后在 Web 新建会话时选择 **OpenAI Codex CLI** 预设，或手动在 `tmux` 中启动 `codex` 后点击 **接管（Adopt）**。
+
+#### 常用 `~/.codex/config.toml` 模板
+```toml
+# 模型与 Provider（API Key 仅放环境变量，不要写入仓库）
+model = "gpt-5.1-codex"
+
+# 可选：接入内部/自建网关
+# [model_providers.my_gateway]
+# name = "My Gateway"
+# base_url = "https://gateway.example.com/v1"
+# env_key = "OPENAI_API_KEY"
+# wire_api = "responses"
+
+approval_policy = "on-request"     # untrusted | on-failure | on-request | never
+sandbox_mode = "workspace-write"   # read-only | workspace-write | danger-full-access
+
+[features]
+hooks = true  # 仅在启用下方可选 Hooks 时需要
+```
+
+Matrix 会自动从 rollout 读取实际生效的 `model`、`approval_policy`、`sandbox_policy` 展示到会话元信息；`--model` / `--sandbox` / `--ask-for-approval` / `--profile` / `--cd` / `--search` 等安全 CLI 参数会保存在 `agentArgs` 中，供 `codex resume` 复用。
+
+#### Matrix 的观测与交互方式
+- **发现与 rollout 追踪**：通过 `@agent_hub_kind=codex` 预设或进程树识别（兼容 `generic` / 手动 `Adopt` 会话），按字节增量追踪 `${CODEX_HOME:-~/.codex}/sessions/YYYY/MM/DD/rollout-<timestamp>-<uuid>.jsonl`（兼容 `.jsonl.zst` 压缩、半行/撕裂写入，并过滤子代理/fork 线程）。
+- **按会话隔离归属**：新 rollout 会依据 tmux 窗口创建时间与最近提交输入归属到真正发消息的会话，同一 `cwd` 下同时运行多个 Codex 会话时不会串台或回放其他会话历史。
+- **时间线投影**：将 `response_item` 的用户/助手消息、`function_call` / `custom_tool_call` / `local_shell_call` 工具调用与输出、`event_msg`（`token_count`、`thread_settings_applied`、`task_started`、`task_complete`、`turn_aborted`，以及存在时的 `stream_error` / `warning`）和 `token_usage_record` 映射为 Chat 卡片；自动过滤 `<environment_context>`、`<user_instructions>`、`AGENTS.md` 等注入文本，并对敏感凭据脱敏。
+- **超时重试提示**：Codex 的 `Reconnecting... n/m (elapsed)` 流式重试事件属于瞬态信息，**不会写入 rollout JSONL**。Matrix 会从 tmux 面板的实时 TUI 状态抓取并投影为 Chat 中的黄色 `system_notice`（例如 `Reconnecting... 2/5 (35s) · Request timed out`），在重试后收到助手回复时追加 `Connection restored — Codex responded after retrying.` 提示；若频繁超时，请检查工作机网络/代理或 `~/.codex/config.toml` 的 Provider 配置。
+- **输入与启动兼容**：启动预设命令前等待 shell 提示符稳定（避免慢速 `.zshrc` 吞掉 `codex`），发送中文/长文本时等待 TUI 处理完再回车（避免被当作粘贴而留在输入框），多行提示词使用括号粘贴，保证不提前提交。
+- **续聊与恢复中心**：自动生成 `codex resume '<thread-id>'`；Matrix 也会解析启动命令中的 `resume <uuid>`，即使旧 rollout 早于新窗口创建时间也会正确绑定并回放该线程历史。
+- **可选 Codex Hooks**：由 Matrix 启动的会话会自动注入 `AGENT_HUB_CODEX_HOOK_URL` 与 `AGENT_HUB_HOOK_SECRET`，并提供 `node packages/cli/dist/index.js hook codex` 转发命令。在 `~/.codex/config.toml` 中按需加入（并在 Codex `/hooks` 中信任一次）：
   ```toml
   [features]
   hooks = true
@@ -242,8 +286,8 @@ Matrix 通过进程树识别 `codex` pane，并增量追踪 `${CODEX_HOME:-~/.co
   type = "command"
   command = ["node", "/abs/path/matrix/packages/cli/dist/index.js", "hook", "codex"]
   ```
-  启用后可获得亚秒级 `waiting_approval` 审批卡片与 `Stop` / `UserPromptSubmit` 状态切换；未配置 hooks 时零配置即可观测时间线、工具调用与 Token 用量。
-- 若使用自定义 Codex 主目录，可在启动节点时加 `--codex-home <dir>` 或设置 `CODEX_HOME`。
+  同理可为 `UserPromptSubmit`、`PreToolUse`、`PostToolUse`、`Stop`、`SessionEnd` 添加相同 `command` hook。启用后可获得亚秒级 `waiting_approval` 审批卡片与状态切换；未配置时时间线、工具调用、用量与重试提示仍零配置可用。
+- **自定义 Codex 主目录**：启动节点时传入 `--codex-home <dir>` 或设置 `CODEX_HOME`，Matrix 会从该目录的 `sessions/` 解析 rollout。
 
 ### Generic CLI 与后台守护进程
 对于任意 Shell、测试脚本或长驻服务，Matrix 通过 `tmux capture-pane` 定时抓取最近输出、清洗 ANSI 转义序列、依据输出活跃度自动判定 `running` / `idle` / `error`，并提供完整的实时 Web 终端控制。
@@ -456,7 +500,7 @@ Matrix 会以 **`tmux window`（窗口）级粒度** 将所有终端任务持续
   - 自动从进程树捕获前台命令（开发服务、LLM 推理服务、构建测试、Agent 进程）以及通过 Matrix 创建/下发的命令。
   - 自动采集清洗后的末尾 20 行输出快照与曾监听的本地端口。
   - 所有命令与输出快照落盘前都会经过敏感凭据脱敏（自动屏蔽 `*_KEY=`、`*_TOKEN=`、`*_SECRET=`、`PASSWORD=`、`Bearer ...`、`--token`、`sk-...`、`ghp_...`）。
-- **Agent 一键续聊信息**：自动记录 Claude Code（`claude --resume '<id>'`）与 DeepSeek Harness（`dsh --profile '<profile>' --resume '<id>'`）的会话 ID 与安全参数。
+- **Agent 一键续聊信息**：自动记录 Claude Code（`claude --resume '<id>'`）、OpenAI Codex CLI（`codex resume '<id>'`）与 DeepSeek Harness（`dsh --profile '<profile>' --resume '<id>'`）的会话 ID 与安全参数。
 
 ### 重启生命周期与按需重建流程
 1. **重启前日常整理**：随时在左侧看板切换 **按机器 / 按分组** 视图，点击卡片或顶栏铅笔图标编辑自定义标题、分组、备注与收藏。
@@ -464,7 +508,7 @@ Matrix 会以 **`tmux window`（窗口）级粒度** 将所有终端任务持续
 3. **按需精准恢复**：点击左侧顶栏 **恢复中心** 或空工作区的 **「上次运行现场已保存」** 卡片：
    - 可按机器、分组、任务类型、收藏或全文检索目录/命令历史，展开查看重启前的最近命令与末尾终端输出。
    - **单条恢复（安全优先）**：
-     - **Claude Code / `dsh` 任务**：主按钮 **恢复 Agent 对话**（在原目录重建 window 并自动 `--resume` 续聊），同时提供 **仅开目录终端**、**编辑后恢复** 与 **复制命令**。
+     - **Claude Code / Codex / `dsh` 任务**：主按钮 **恢复 Agent 对话**（在原目录重建 window 并自动 `--resume` / `codex resume` 续聊），同时提供 **仅开目录终端**、**编辑后恢复** 与 **复制命令**。
      - **开发服务 / 普通终端**：默认主按钮为 **仅开目录终端**（避免盲目自动拉起服务导致端口冲突或显存打满），需要时可点 **重跑上次命令** 或从历史命令列表任选一条执行。
    - **批量勾选按需恢复**：只勾选当下需要的窗口，支持选择 **按原 tmux session 合并为多 window**（默认）或 **各自新建独立 tmux session**；非 Agent 终端的自动重跑开关默认关闭。
    - 恢复创建的新 window 会写入 `@agent_hub_record_id`，自动与原档案重新绑定回 `live`，完整保留历史分组、备注与命令记录且不产生重复项。

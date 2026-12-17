@@ -7,6 +7,7 @@ import {
 } from '@agent-hub/shared';
 import type { DiscoveredPane } from '../tmux/driver.js';
 import { extractAgentCliOptions } from '../history/command-tracker.js';
+import { stripAnsi } from './generic-adapter.js';
 import type { ProcessInfo } from './proc-tree.js';
 import type { AdapterPollResult, AgentAdapter } from './types.js';
 import {
@@ -25,22 +26,36 @@ import {
 
 export interface CodexAdapterOptions {
   readonly codexHome?: string;
+  readonly capturePane?: (paneId: string, lines?: number) => Promise<string>;
 }
 
 const ROLLOUT_MTIME_SLACK_MS = 1_000;
 const PENDING_INPUT_TTL_MS = 5 * 60_000;
 const PENDING_INPUT_FUTURE_SKEW_MS = 250;
+const CODEX_RECONNECT_RE =
+  /^\s*[•●]\s*Reconnecting\.\.\.\s*(\d+)\/(\d+)\s*\(([^)]*)\)\s*$/;
+const CODEX_RECONNECT_DETAIL_RE = /^\s*[└├]\s*(.+)$/;
 const CODEX_RESUME_THREAD_RE =
   /\bresume\b\s+['"]?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})['"]?/i;
+
+interface PaneRetryState {
+  readonly attempt: number;
+  readonly itemId: string;
+  readonly fingerprint: string;
+}
 
 export class CodexAdapter implements AgentAdapter {
   public readonly kind = 'codex' as const;
   private readonly codexHome: string;
+  private readonly capturePane: CodexAdapterOptions['capturePane'];
   private readonly states = new Map<string, CodexTailState>();
   private readonly pendingInputs = new Map<string, number>();
+  private readonly paneRetryStates = new Map<string, PaneRetryState>();
+  private readonly awaitingRecoveryNotice = new Set<string>();
 
   public constructor(options: CodexAdapterOptions = {}) {
     this.codexHome = resolveCodexHome(options.codexHome);
+    this.capturePane = options.capturePane;
   }
 
   /** Records that a prompt submitted at `ts` is waiting for its rollout to appear. */
@@ -85,9 +100,28 @@ export class CodexAdapter implements AgentAdapter {
           signals.push(parsed.signal);
         }
       }
-      if (newItems.length > 0) {
-        state.items = mergeTimelineItems(state.items, newItems);
-      }
+    }
+
+    const retrying = await this.collectPaneRetryNotice(sessionId, pane, newItems);
+    if (retrying) {
+      signals.push({ type: 'work_started', ts: Date.now() });
+    }
+    if (
+      this.awaitingRecoveryNotice.has(sessionId) &&
+      newItems.some((item) => item.kind === 'assistant_text')
+    ) {
+      this.awaitingRecoveryNotice.delete(sessionId);
+      newItems.push({
+        id: `codex:recovered:${sessionId}:${Date.now()}`,
+        ts: Date.now(),
+        kind: 'system_notice',
+        level: 'info',
+        text: 'Connection restored — Codex responded after retrying.',
+      });
+    }
+
+    if (newItems.length > 0) {
+      state.items = mergeTimelineItems(state.items, newItems);
     }
 
     const cliOpts = extractAgentCliOptions('codex', descendants);
@@ -117,6 +151,81 @@ export class CodexAdapter implements AgentAdapter {
   public forget(sessionId: string): void {
     this.states.delete(sessionId);
     this.pendingInputs.delete(sessionId);
+    this.paneRetryStates.delete(sessionId);
+    this.awaitingRecoveryNotice.delete(sessionId);
+  }
+
+  /**
+   * Codex's retry/stream-error events are transient and never persisted to the
+   * rollout JSONL, so mirror the TUI's "Reconnecting... n/m (...)" status from
+   * the captured pane into the Chat timeline as a warning notice.
+   */
+  private async collectPaneRetryNotice(
+    sessionId: string,
+    pane: DiscoveredPane,
+    newItems: TimelineItem[],
+  ): Promise<boolean> {
+    if (!this.capturePane) {
+      return false;
+    }
+    let raw = '';
+    try {
+      raw = await this.capturePane(pane.paneId, 60);
+    } catch {
+      return this.paneRetryStates.has(sessionId);
+    }
+    const lines = stripAnsi(raw)
+      .split('\n')
+      .map((line) => line.trimEnd());
+    let matchIndex = -1;
+    let match: RegExpExecArray | null = null;
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const candidate = CODEX_RECONNECT_RE.exec(lines[i] ?? '');
+      if (candidate) {
+        match = candidate;
+        matchIndex = i;
+        break;
+      }
+    }
+    if (!match) {
+      if (this.paneRetryStates.delete(sessionId)) {
+        this.awaitingRecoveryNotice.add(sessionId);
+      }
+      return false;
+    }
+    const attempt = Number.parseInt(match[1] ?? '0', 10) || 0;
+    const total = match[2] ?? '?';
+    const elapsed = (match[3] ?? '').split('•')[0]?.trim() ?? '';
+    const details: string[] = [];
+    for (let i = matchIndex + 1; i < lines.length && details.length < 2; i += 1) {
+      const line = (lines[i] ?? '').trim();
+      if (line.length === 0) {
+        continue;
+      }
+      const detail = CODEX_RECONNECT_DETAIL_RE.exec(lines[i] ?? '');
+      if (detail?.[1]) {
+        details.push(detail[1].trim());
+      } else {
+        break;
+      }
+    }
+    const text = `Reconnecting... ${attempt}/${total}${elapsed ? ` (${elapsed})` : ''}${
+      details.length > 0 ? ` · ${details.join(' · ')}` : ''
+    }`;
+    const itemId = `codex:retry:${sessionId}:${attempt}`;
+    const previous = this.paneRetryStates.get(sessionId);
+    if (previous && previous.fingerprint === text) {
+      return true;
+    }
+    this.paneRetryStates.set(sessionId, { attempt, itemId, fingerprint: text });
+    newItems.push({
+      id: itemId,
+      ts: Date.now(),
+      kind: 'system_notice',
+      level: 'warn',
+      text,
+    });
+    return true;
   }
 
   private syncRolloutBinding(

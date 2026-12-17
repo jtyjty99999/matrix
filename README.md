@@ -5,7 +5,7 @@
 </p>
 
 > **The PI / Tech Lead console for your 24/7 coding-agent fleet.**  
-> Orchestrate, converse with, review, and live-preview long-lived **Claude Code**, **DeepSeek Harness (`dsh`)**, generic CLI agents, and background daemons across every machine — from desktop or phone.
+> Orchestrate, converse with, review, and live-preview long-lived **Claude Code**, **OpenAI Codex CLI**, **DeepSeek Harness (`dsh`)**, generic CLI agents, and background daemons across every machine — from desktop or phone.
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A522.15%20%7C%2024-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
@@ -24,8 +24,8 @@
 Modern coding agents are no longer disposable one-shot prompts — they are **24/7 digital employees** running across your laptop, Mac Studio, Linux GPU workstations, and cloud VMs. Matrix unifies all of them into a single command center without replacing your local terminal workflow:
 
 - **`tmux`-First Durable Runtime (`attach`, not `resume`)**: Every session lives inside a real `tmux` session on its host machine. Close your browser, switch from laptop to phone, or restart the Hub — your agents never die. Existing `tmux` sessions can be adopted in one click, and you can `tmux attach` from any local terminal or VS Code at any time.
-- **Reboot-Safe Terminal Ledger & On-Demand Recovery**: Stop putting off machine reboots just because you have dozens of `tmux` windows open. Matrix continuously persists every `tmux` window's working directory (`cwd`), Git branch/worktree, custom title, group, note, secret-redacted command history, last output snapshot, listening ports, and Agent resume metadata (`claude --resume` / `dsh --profile ... --resume`) to Hub SQLite. After a reboot, vanished windows become **Recoverable** instead of disappearing — inspect what was running and **selectively restore** single or batched windows on demand (safe directory shell by default for services, one-click `--resume` for Agents, and layout preservation inside the original `tmux` session).
-- **Structured Chat Console + Real Terminal**: Read clean Markdown responses, collapsible reasoning/thinking blocks, paired tool calls, and inline **Approve / Deny / Stop** prompts projected directly from native CLI logs (**Claude Code** JSONL + HTTP Hooks, **DeepSeek Harness `dsh`** concatenated `.jsonl.zstd` with torn-frame recovery) — or jump straight into an interactive `xterm.js` PTY terminal with a mobile quick-key strip.
+- **Reboot-Safe Terminal Ledger & On-Demand Recovery**: Stop putting off machine reboots just because you have dozens of `tmux` windows open. Matrix continuously persists every `tmux` window's working directory (`cwd`), Git branch/worktree, custom title, group, note, secret-redacted command history, last output snapshot, listening ports, and Agent resume metadata (`claude --resume` / `codex resume` / `dsh --profile ... --resume`) to Hub SQLite. After a reboot, vanished windows become **Recoverable** instead of disappearing — inspect what was running and **selectively restore** single or batched windows on demand (safe directory shell by default for services, one-click `--resume` for Agents, and layout preservation inside the original `tmux` session).
+- **Structured Chat Console + Real Terminal**: Read clean Markdown responses, collapsible reasoning/thinking blocks, paired tool calls, and inline **Approve / Deny / Stop** prompts projected directly from native CLI logs (**Claude Code** JSONL + HTTP Hooks, **OpenAI Codex CLI** rollout JSONL with 0.178+ support and retry visibility, **DeepSeek Harness `dsh`** concatenated `.jsonl.zstd` with torn-frame recovery) — or jump straight into an interactive `xterm.js` PTY terminal with a mobile quick-key strip.
 - **Built-in Code Review & Live Web Preview**: Inspect workspace Git diffs and send line/file feedback directly back to the agent (**"Comment → Send to Chat"**), browse files through a `realpathSync`-sandboxed explorer, and interact with dev servers running on remote worker machines via the authenticated **Live Web Preview Proxy** (`/preview/:nodeId/:port/*`, supporting HTTP & WebSocket HMR).
 - **Mobile QR Code One-Tap Access**: Click **Phone QR** in the top bar to generate an offline SVG QR code with automatic LAN / Tailscale / public HTTPS URL detection and a single-use 120-second hash-fragment quick-login token — jump straight into the active session from your phone without typing passwords.
 - **Zero-Inbound-Port Multi-Machine Mesh**: Remote worker machines run `agent-node` and dial **outbound** over TLS WebSocket (`wss://.../ws/node`) to your central Hub. Works identically over localhost, LAN, Tailscale, Cloudflare Tunnel, or public HTTPS behind Caddy.
@@ -105,7 +105,7 @@ Monitor all `tmux` agents across Mac / Linux machines, surface approval prompts 
            ┌──────────────────────────┐    ┌──────────────────────────┐
            │  Local Machine (Node)    │    │  Remote GPU / VM (Node)  │
            │  • tmux windows + pty    │    │  • tmux windows + pty    │
-           │  • Claude / dsh Adapters │    │  • Claude / dsh Adapters │
+           │  • Claude/Codex/dsh Adpt │    │  • Claude/Codex/dsh Adpt │
            │  • Redacted Cmd Tracker  │    │  • Redacted Cmd Tracker  │
            │  • Git + Safe File Guard │    │  • Git + Safe File Guard │
            │  • Localhost HTTP/WS Fwd │    │  • Localhost HTTP/WS Fwd │
@@ -121,6 +121,7 @@ Monitor all `tmux` agents across Mac / Linux machines, surface approval prompts 
 - **Node.js** `>= 22.15.0` (Node 24 recommended — uses built-in `node:sqlite` and `node:zlib` Zstandard)
 - **pnpm** `>= 10`
 - **`tmux`** `>= 3.2` and **`git`**
+- **Agent CLIs (optional)**: install and sign in to each CLI you plan to run on a worker machine — Claude Code (`claude`), OpenAI Codex CLI (`npm install -g @openai/codex` + `codex login`), or DeepSeek Harness (`dsh`).
 
 ### 1. Install & Build
 
@@ -171,7 +172,7 @@ The remote machine appears in your Employee Roster immediately with zero inbound
 matrix/
 ├── packages/
 │   ├── shared/          # @agent-hub/shared — domain schemas, Zod wire protocol, 9B binary frame codec, status machine
-│   ├── node/            # @agent-hub/node   — tmux driver, node-pty, Claude/dsh/generic adapters, hook server, workspace sandbox, proxy forwarder
+│   ├── node/            # @agent-hub/node   — tmux driver, node-pty, Claude/Codex/dsh/generic adapters, hook server, workspace sandbox, proxy forwarder
 │   ├── hub/             # @agent-hub/hub    — Fastify server, SQLite WAL DB, scrypt/CSRF/WS-ticket security, Node registry, preview proxy
 │   ├── web/             # @agent-hub/web    — React 19 + Vite + Tailwind v4 responsive PWA dashboard
 │   └── cli/             # @agent-hub/cli    — `agent-hub` CLI (`init`, `hub start`, `node pair`, `node start`)

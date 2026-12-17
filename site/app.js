@@ -11,13 +11,13 @@
       'hero.title2': 'coding-agent fleet',
       'hero.title3': 'across every machine.',
       'hero.sub':
-        'Matrix is a unified, tmux-first multi-machine session manager for Claude Code, DeepSeek Harness (dsh), generic CLIs, and daemons — with Reboot-Safe Terminal Ledger & On-Demand Recovery, structured Chat, live xterm.js Terminal, Git Diff review, and authenticated Web Preview Proxy.',
+        'Matrix is a unified, tmux-first multi-machine session manager for Claude Code, OpenAI Codex CLI, DeepSeek Harness (dsh), generic CLIs, and daemons — with Reboot-Safe Terminal Ledger & On-Demand Recovery, structured Chat, live xterm.js Terminal, Git Diff review, and authenticated Web Preview Proxy.',
       'hero.ctaStart': 'Get Started in 60s',
       'hero.ctaGithub': 'View on GitHub',
       'hero.metric1': 'attach, not resume',
       'hero.metric5': 'on-demand window recovery',
       'hero.metric2': 'zero inbound ports on workers',
-      'hero.metric3': 'Claude Code & dsh native logs',
+      'hero.metric3': 'Claude Code, Codex & dsh native logs',
       'hero.metric4': 'public-internet hardened',
       'tab.recovery': 'Recovery Center',
       'rec.banner': 'Saved Workspace Ready: 3 recoverable tmux windows after reboot',
@@ -36,16 +36,16 @@
         'Tracks cwd, Git branch/worktree, custom title, group, note, ports, and last 20-line output snapshot per tmux window.',
       'f0.p2.title': 'Safe Selective & Batch Restore',
       'f0.p2.body':
-        'One-click claude --resume / dsh --resume for Agents, safe directory-only shell default for services, and multi-window tmux layout restoration with zero duplicates.',
+        'One-click claude --resume / codex resume / dsh --resume for Agents, safe directory-only shell default for services, and multi-window tmux layout restoration with zero duplicates.',
       'f0.p3.title': 'Auto-Redacted Command History',
       'f0.p3.body':
         'Zero-config foreground command capture + optional zsh preexec hook, with automatic API key, token, and password redaction before SQLite persistence.',
       'f1.title': 'tmux-First Durability',
       'f1.body':
         'Sessions live in native tmux containers. Close your browser, switch devices, or restart the Hub — agents keep running. Adopt existing tmux sessions in one click and attach locally anytime.',
-      'f2.title': 'Native Claude Code & dsh Adapters',
+      'f2.title': 'Native Claude Code, Codex & dsh Adapters',
       'f2.body':
-        'Projects structured Markdown, collapsible thinking blocks, paired tool calls, and live token usage directly from Claude JSONL + HTTP hooks and DeepSeek Harness concatenated .jsonl.zstd logs.',
+        'Projects structured Markdown, collapsible thinking blocks, paired tool calls, token usage, and timeout/retry notices directly from Claude JSONL + HTTP hooks, OpenAI Codex CLI rollout JSONL (0.178+ compatible), and DeepSeek Harness concatenated .jsonl.zstd logs.',
       'f3.title': 'Real Web Terminal + Mobile Strip',
       'f3.body':
         'Interactive xterm.js PTY attached straight to tmux with debounced resize clamping and one-tap mobile quick keys (Ctrl+C, Esc, Tab, arrows, Enter, y, n).',
@@ -82,13 +82,13 @@
       'hero.title2': '统一指挥多机 24/7',
       'hero.title3': 'Coding Agent 团队',
       'hero.sub':
-        'Matrix 是以 tmux 为持久底座的多机 Coding Agent 会话中枢，原生适配 Claude Code、DeepSeek Harness (dsh) 与任意 CLI —— 集重启无忧窗口级持久化与按需恢复、员工看板、结构化 Chat、实时 xterm.js 终端、Git Diff 评审与远程 Web 预览代理于一体。',
+        'Matrix 是以 tmux 为持久底座的多机 Coding Agent 会话中枢，原生适配 Claude Code、OpenAI Codex CLI、DeepSeek Harness (dsh) 与任意 CLI —— 集重启无忧窗口级持久化与按需恢复、员工看板、结构化 Chat、实时 xterm.js 终端、Git Diff 评审与远程 Web 预览代理于一体。',
       'hero.ctaStart': '60 秒快速启动',
       'hero.ctaGithub': '前往 GitHub',
       'hero.metric1': 'attach 而非 resume，断网不掉线',
       'hero.metric5': '重启后窗口级按需恢复',
       'hero.metric2': '远程工作机零入站端口',
-      'hero.metric3': '原生解析 Claude Code 与 dsh 日志',
+      'hero.metric3': '原生解析 Claude Code、Codex 与 dsh 日志',
       'hero.metric4': '公网安全默认加固',
       'tab.recovery': '恢复中心',
       'rec.banner': '上次运行现场已保存：重启后有 3 个可恢复 tmux 窗口',
@@ -107,16 +107,16 @@
         '自动持久化每个窗口的工作目录、Git 分支/Worktree、自定义标题、分组、备注、端口与重启前末尾 20 行输出快照。',
       'f0.p2.title': '安全单条与批量按需恢复',
       'f0.p2.body':
-        'Agent 任务一键 claude/dsh --resume 续聊，开发服务默认安全仅开目录终端，支持合并还原原 tmux 多窗口结构且零重复档案。',
+        'Agent 任务一键 claude / codex / dsh --resume 续聊，开发服务默认安全仅开目录终端，支持合并还原原 tmux 多窗口结构且零重复档案。',
       'f0.p3.title': '命令历史采集与自动脱敏',
       'f0.p3.body':
         '零配置进程树前台命令捕获 + 可选 zsh preexec Hook，落盘前自动屏蔽 API Key、Token 与密码，绝不留明文凭据。',
       'f1.title': 'tmux 优先持久底座',
       'f1.body':
         '所有会话运行在宿主机原生 tmux 中，关网页、切设备或重启 Hub 均不中断进程；一键接管已有 tmux 会话，随时支持本地终端 tmux attach。',
-      'f2.title': 'Claude Code & dsh 原生适配',
+      'f2.title': 'Claude Code、Codex & dsh 原生适配',
       'f2.body':
-        '增量读取 Claude JSONL + 本地 HTTP Hooks 以及 DeepSeek Harness 拼接 .jsonl.zstd 日志（含撕裂帧恢复），呈现结构化 Markdown、折叠思考、工具调用与 Token 统计。',
+        '增量读取 Claude JSONL + 本地 HTTP Hooks、OpenAI Codex CLI rollout JSONL（兼容 0.178，含超时重试提示）以及 DeepSeek Harness 拼接 .jsonl.zstd 日志（含撕裂帧恢复），呈现结构化 Markdown、折叠思考、工具调用与 Token 统计。',
       'f3.title': '真实 Web 终端 + 手机快捷条',
       'f3.body':
         '基于 xterm.js 直连 tmux PTY，支持防抖尺寸夹紧，并在手机端提供 Ctrl+C、Esc、Tab、方向键、Enter、y/n 一键操作条。',

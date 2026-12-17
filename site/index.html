@@ -6,7 +6,7 @@
     <title>Matrix — Multi-Machine Coding Agent Session Manager</title>
     <meta
       name="description"
-      content="Matrix is a tmux-first multi-machine Coding Agent Session Manager for Claude Code, DeepSeek Harness (dsh), and CLI agents — featuring Reboot-Safe Terminal Ledger & On-Demand Recovery, structured Chat, live xterm.js Terminal, Git Diff review, and Live Web Preview Proxy."
+      content="Matrix is a tmux-first multi-machine Coding Agent Session Manager for Claude Code, OpenAI Codex CLI, DeepSeek Harness (dsh), and CLI agents — featuring Reboot-Safe Terminal Ledger & On-Demand Recovery, structured Chat, live xterm.js Terminal, Git Diff review, and Live Web Preview Proxy."
     />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -76,10 +76,10 @@
           </h1>
 
           <p class="hero-sub" data-i18n="hero.sub">
-            Matrix is a unified, tmux-first multi-machine session manager for Claude Code, DeepSeek
-            Harness (dsh), generic CLIs, and daemons — with Reboot-Safe Terminal Ledger &amp;
-            On-Demand Recovery, structured Chat, live xterm.js Terminal, Git Diff review, and
-            authenticated Web Preview Proxy.
+            Matrix is a unified, tmux-first multi-machine session manager for Claude Code, OpenAI
+            Codex CLI, DeepSeek Harness (dsh), generic CLIs, and daemons — with Reboot-Safe Terminal
+            Ledger &amp; On-Demand Recovery, structured Chat, live xterm.js Terminal, Git Diff review,
+            and authenticated Web Preview Proxy.
           </p>
 
           <div class="hero-cta">
@@ -100,7 +100,7 @@
             <span><strong>tmux</strong><span data-i18n="hero.metric1">attach, not resume</span></span>
             <span><strong>Reboot-Safe</strong><span data-i18n="hero.metric5">on-demand window recovery</span></span>
             <span><strong>wss://</strong><span data-i18n="hero.metric2">zero inbound ports on workers</span></span>
-            <span><strong>JSONL+zstd</strong><span data-i18n="hero.metric3">Claude Code &amp; dsh native logs</span></span>
+            <span><strong>JSONL+zstd</strong><span data-i18n="hero.metric3">Claude Code, Codex &amp; dsh native logs</span></span>
             <span><strong>Zero-Trust</strong><span data-i18n="hero.metric4">public-internet hardened</span></span>
           </div>
 
@@ -142,6 +142,13 @@
                     <span class="badge badge-emerald">running</span>
                   </div>
                   <div class="roster-meta">dsh · main · :5173 live</div>
+                </div>
+                <div class="roster-card">
+                  <div class="roster-row">
+                    <span class="roster-name">API Refactor</span>
+                    <span class="badge badge-emerald">running</span>
+                  </div>
+                  <div class="roster-meta">codex · feat/api · rollout jsonl</div>
                 </div>
 
                 <div class="roster-group-title">
@@ -357,9 +364,9 @@
                 <div class="card-featured-pillar">
                   <strong data-i18n="f0.p2.title">Safe Selective &amp; Batch Restore</strong>
                   <span data-i18n="f0.p2.body">
-                    One-click claude --resume / dsh --resume for Agents, safe directory-only shell
-                    default for services, and multi-window tmux layout restoration with zero
-                    duplicates.
+                    One-click claude --resume / codex resume / dsh --resume for Agents, safe
+                    directory-only shell default for services, and multi-window tmux layout
+                    restoration with zero duplicates.
                   </span>
                 </div>
                 <div class="card-featured-pillar">
@@ -384,11 +391,12 @@
 
             <article class="card">
               <div class="card-icon">{ }</div>
-              <h3 data-i18n="f2.title">Native Claude Code &amp; dsh Adapters</h3>
+              <h3 data-i18n="f2.title">Native Claude Code, Codex &amp; dsh Adapters</h3>
               <p data-i18n="f2.body">
-                Projects structured Markdown, collapsible thinking blocks, paired tool calls, and
-                live token usage directly from Claude JSONL + HTTP hooks and DeepSeek Harness
-                concatenated .jsonl.zstd logs.
+                Projects structured Markdown, collapsible thinking blocks, paired tool calls, token
+                usage, and timeout/retry notices directly from Claude JSONL + HTTP hooks, OpenAI
+                Codex CLI rollout JSONL (0.178+ compatible), and DeepSeek Harness concatenated
+                .jsonl.zstd logs.
               </p>
             </article>
 
@@ -474,7 +482,7 @@
               <h4>Worker Nodes (Local / Linux / macOS)</h4>
               <ul>
                 <li>tmux Windows + node-pty + Worktrees</li>
-                <li>Claude Code JSONL/Hooks + dsh zstd</li>
+                <li>Claude Code + Codex rollout + dsh zstd</li>
                 <li>Redacted Command &amp; Snapshot Tracker</li>
                 <li>realpathSync File &amp; Git Sandbox</li>
                 <li>Localhost HTTP/WS Port Forwarder</li>
@@ -589,7 +597,7 @@ node packages/cli/dist/index.js hub start --host 127.0.0.1 --port 7777 --secure-
               <div class="roadmap-ver">v0.5 · Ecosystem</div>
               <h3>Adapters &amp; Teams</h3>
               <ul>
-                <li>Codex, OpenCode, Gemini, Aider</li>
+                <li>OpenCode, Gemini, Aider</li>
                 <li>Adapter Plugin SDK</li>
                 <li>Multi-user RBAC, OIDC &amp; Passkeys</li>
                 <li>Secret redaction &amp; mTLS tunnels</li>

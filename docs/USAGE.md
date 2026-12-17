@@ -2,7 +2,7 @@
 
 > **English** · [简体中文](./USAGE.zh-CN.md)
 
-This guide covers day-to-day operation of **Matrix (Agent Hub)**: installing, configuring, managing multi-machine `tmux` agent sessions, wiring up **Claude Code** and **DeepSeek Harness (`dsh`)**, reviewing diffs, and previewing web apps.
+This guide covers day-to-day operation of **Matrix (Agent Hub)**: installing, configuring, managing multi-machine `tmux` agent sessions, wiring up **Claude Code**, **OpenAI Codex CLI**, and **DeepSeek Harness (`dsh`)**, reviewing diffs, and previewing web apps.
 
 ---
 
@@ -14,6 +14,7 @@ This guide covers day-to-day operation of **Matrix (Agent Hub)**: installing, co
 | **pnpm** | `>= 10` | Workspace package manager |
 | **tmux** | `>= 3.2` | Durable session container on every managed machine |
 | **git** | `>= 2.30` | Required for Git Diff Review and Git Worktree isolation |
+| **Agent CLIs (optional)** | — | Install and sign in to the CLI you plan to run on each worker machine: Claude Code (`claude`), OpenAI Codex CLI (`npm install -g @openai/codex` + `codex login`), or DeepSeek Harness (`dsh`) |
 
 Verify your environment:
 
@@ -87,6 +88,7 @@ Open `http://127.0.0.1:7777` in your desktop or mobile browser.
 | `--token` | `AGENT_NODE_TOKEN` | Secret token issued during pairing |
 | `--name` | — | Human-readable label shown in the Roster (defaults to `os.hostname()`) |
 | `--tmux-socket` | — | Optional isolated `tmux -L <socket>` server name |
+| `--codex-home` | `CODEX_HOME` | Custom Codex home directory (defaults to `~/.codex`) used to locate `sessions/` rollouts |
 
 ---
 
@@ -95,7 +97,7 @@ Open `http://127.0.0.1:7777` in your desktop or mobile browser.
 ### Launching a New Session
 1. Click **New** in the Employee Roster sidebar.
 2. Select the target **Machine (Node)** and **Agent Runtime** preset (`Claude Code`, `DeepSeek Harness (dsh)`, `OpenAI Codex CLI`, `Generic Shell / CLI`, or `Background Daemon`).
-3. Provide a `tmux` session name, optional display name, and working directory (`cwd`) on that machine: click **Browse…** next to the field to pick a folder on the target node (supports Home, parent directory, path jump, and lists non-hidden subdirectories only) instead of typing an absolute path manually. Before using the Codex preset, make sure Codex CLI is installed and authenticated on that machine (`npm install -g @openai/codex`; verify `codex --version` works in that machine's `tmux` `PATH`).
+3. Provide a `tmux` session name, optional display name, and working directory (`cwd`) on that machine: click **Browse…** next to the field to pick a folder on the target node (supports Home, parent directory, path jump, and lists non-hidden subdirectories only) instead of typing an absolute path manually. Before using the Codex preset, install and sign in to Codex CLI on that machine (`npm install -g @openai/codex`, then `codex login` or configure `~/.codex/config.toml`; verify `codex --version` works in that machine's `tmux` `PATH`).
 4. *(Optional)* Check **Isolate in a new Git Worktree branch** and supply a branch name (e.g. `agent/feat-oauth`) + base ref (`HEAD`). Matrix runs `git worktree add -b <branch>` automatically so parallel agents never clobber each other's working trees.
 
 ### Adopting Existing `tmux` Sessions
@@ -183,6 +185,9 @@ tmux new-session -d -s feat-auth -c ~/projects/my-repo "claude"
 # Or start DeepSeek Harness (dsh)
 tmux new-session -d -s perf-tune -c ~/projects/my-repo "dsh"
 
+# Or start OpenAI Codex CLI
+tmux new-session -d -s codex-api -c ~/projects/my-repo "codex"
+
 # Or open an interactive shell and start your tool inside
 tmux new-session -s debug-api -c ~/projects/my-repo
 ```
@@ -229,9 +234,48 @@ Matrix correlates `dsh` panes to `$DSH_HOME/sessions/--<projectKey(cwd)>--/<sess
 - Maps `turn/start`, `turn/end`, `user/message`, `assistant/message`, `text-chunks`, `reasoning-chunks`, `tool/call`, `tool/result`, `approval/asked`, `approval/decided`, and `session/title` into the unified Chat Console.
 
 ### OpenAI Codex CLI (`codex`)
-Matrix detects `codex` panes via the process tree and incrementally tails `${CODEX_HOME:-~/.codex}/sessions/YYYY/MM/DD/rollout-<timestamp>-<uuid>.jsonl` (including zstd-compressed `.jsonl.zst`, partial/torn lines, and subagent/fork filtering):
-- Maps `response_item` user/assistant messages, `function_call` (`exec_command` / `shell` / `apply_patch` / MCP tools) and outputs, plus `event_msg` `token_count` usage into the Chat Console and `usage`; harness-injected text (`<environment_context>` etc.) is filtered out and secrets are redacted.
-- Surfaces `turn_context` `approval_policy` / `sandbox_policy` in session metadata; the Recovery Center generates `codex resume '<thread-id>'` for one-click continuation after reboot.
+
+#### Install & sign in (worker machine)
+Matrix observes Codex with zero configuration as long as `codex` is available in the `tmux` `PATH` on that machine (local or remote Node):
+
+```bash
+npm install -g @openai/codex
+codex --version
+codex login   # or configure a model provider in ~/.codex/config.toml
+# sanity check inside tmux (the same environment Matrix launches sessions in)
+tmux new-session -d -s codex-check 'codex --version'
+```
+
+Then choose the **OpenAI Codex CLI** preset when creating a session, or launch `codex` manually in `tmux` and click **Adopt**.
+
+#### Typical `~/.codex/config.toml`
+```toml
+# Model & provider (keep API keys in environment variables, never in the repo)
+model = "gpt-5.1-codex"
+
+# Optional custom provider for an internal / self-hosted gateway
+# [model_providers.my_gateway]
+# name = "My Gateway"
+# base_url = "https://gateway.example.com/v1"
+# env_key = "OPENAI_API_KEY"
+# wire_api = "responses"
+
+approval_policy = "on-request"     # untrusted | on-failure | on-request | never
+sandbox_mode = "workspace-write"   # read-only | workspace-write | danger-full-access
+
+[features]
+hooks = true  # only needed for the optional lifecycle hooks below
+```
+
+Matrix reads the effective `model`, `approval_policy`, and `sandbox_policy` from the rollout and surfaces them in session metadata. Safe CLI flags (`--model` / `--sandbox` / `--ask-for-approval` / `--profile` / `--cd` / `--search`, etc.) are preserved in `agentArgs` and reused by `codex resume`.
+
+#### How Matrix tracks Codex
+- **Discovery & rollout tailing**: detects `codex` via the `@agent_hub_kind=codex` preset or process tree (including `generic` / adopted tmux sessions), then incrementally tails `${CODEX_HOME:-~/.codex}/sessions/YYYY/MM/DD/rollout-<timestamp>-<uuid>.jsonl` (`.jsonl.zst` compressed files, partial/torn lines, and subagent/fork filtering supported).
+- **Per-session rollout ownership**: a newly created rollout is assigned to the session that owns the tmux window and recently submitted input (tmux window creation timestamp + pending-input tracking), so multiple Codex sessions sharing the same `cwd` never cross-bind or replay each other's history.
+- **Timeline projection**: maps `response_item` user/assistant messages, `function_call` / `custom_tool_call` / `local_shell_call` calls and outputs, `event_msg` (`token_count`, `thread_settings_applied`, `task_started`, `task_complete`, `turn_aborted`, plus `stream_error` / `warning` when present), and `token_usage_record` into the unified Chat Console; harness-injected text (`<environment_context>`, `<user_instructions>`, `AGENTS.md`) is filtered and secrets are redacted.
+- **Timeout / retry visibility**: Codex's `Reconnecting... n/m (elapsed)` stream-retry events are transient and are **not** persisted to rollout JSONL. Matrix captures the live TUI status from the tmux pane and projects it into Chat as a warning notice (for example `Reconnecting... 2/5 (35s) · Request timed out`), then appends `Connection restored — Codex responded after retrying.` once an assistant reply arrives. Repeated timeouts usually indicate a slow/unstable network or model provider on the worker machine.
+- **Robust input delivery**: Matrix waits for the fresh shell prompt before launching `codex`, waits for the TUI to drain typed/pasted text before pressing Enter (important for CJK or long prompts), and uses bracketed paste for multiline prompts so they are not accidentally submitted early.
+- **Resume & recovery**: the Recovery Center generates `codex resume '<thread-id>'` for one-click continuation after reboot; Matrix also parses `resume <uuid>` from the launched command and replays that thread's existing rollout history.
 - **Optional Codex Hooks**: Hub-launched sessions receive `AGENT_HUB_CODEX_HOOK_URL` and `AGENT_HUB_HOOK_SECRET`, and `node packages/cli/dist/index.js hook codex` forwards Codex hook JSON from stdin to the local `/hooks/codex` receiver. Opt in via `~/.codex/config.toml` (and trust it once in Codex `/hooks`):
   ```toml
   [features]
@@ -242,8 +286,8 @@ Matrix detects `codex` panes via the process tree and incrementally tails `${COD
   type = "command"
   command = ["node", "/abs/path/matrix/packages/cli/dist/index.js", "hook", "codex"]
   ```
-  This enables sub-second `waiting_approval` cards and `Stop` / `UserPromptSubmit` transitions; without hooks, timeline/tool/usage projection still works out of the box.
-- For a custom Codex home, pass `--codex-home <dir>` to `agent-node` or set `CODEX_HOME`.
+  You can add the same command hook blocks for `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, and `SessionEnd`. This enables sub-second `waiting_approval` cards and status transitions; without hooks, timeline / tool / usage projection and retry notices still work out of the box.
+- **Custom Codex home**: pass `--codex-home <dir>` to `agent-node` or set `CODEX_HOME`; Matrix resolves rollout logs from that directory.
 
 ### Generic CLI & Daemons
 For any arbitrary shell, test runner, or daemon, Matrix captures recent pane output via `tmux capture-pane`, strips ANSI sequences, tracks output motion (`running` vs `idle` vs `error` on pane exit), and gives you full interactive PTY control.
@@ -454,7 +498,7 @@ Matrix persists every `tmux` **window** (not just top-level sessions) into a dur
   - Foreground process commands discovered from each pane's process tree (servers, LLM runtimes, build/test runners, Agents) plus commands launched or sent through Matrix.
   - Cleaned 20-line trailing terminal output snapshot and discovered listening localhost ports.
   - All recorded commands and snapshots pass through automatic credential redaction (`*_KEY=`, `*_TOKEN=`, `*_SECRET=`, `PASSWORD=`, `Bearer ...`, `--token`, `sk-...`, `ghp_...`).
-- **Agent Resume Metadata**: external session IDs and safe CLI flags for Claude Code (`claude --resume '<id>'`) and DeepSeek Harness (`dsh --profile '<profile>' --resume '<id>'`).
+- **Agent Resume Metadata**: external session IDs and safe CLI flags for Claude Code (`claude --resume '<id>'`), OpenAI Codex CLI (`codex resume '<id>'`), and DeepSeek Harness (`dsh --profile '<profile>' --resume '<id>'`).
 
 ### Reboot Lifecycle & On-Demand Recovery
 1. **Before Reboot**: Edit titles, organize windows into custom **Groups**, add recovery notes, or switch the Roster between **By Node** and **By Group**.
@@ -462,7 +506,7 @@ Matrix persists every `tmux` **window** (not just top-level sessions) into a dur
 3. **Selective Recovery**: Open **Recovery** from the sidebar or the post-reboot banner:
    - Inspect each saved window's directory, Git branch, recent command history, and last output snapshot.
    - **Single-window restore**:
-     - For **Claude Code / `dsh`** records: click **Resume Agent** to recreate the window in its original directory and resume the conversation, or **Open Directory Shell** / **Edit & Restore**.
+     - For **Claude Code / Codex / `dsh`** records: click **Resume Agent** to recreate the window in its original directory and resume the conversation, or **Open Directory Shell** / **Edit & Restore**.
      - For **Shells / Services**: defaults safely to **Open Directory Shell** (avoiding accidental port collisions or GPU OOM), with optional **Rerun Last Command** or per-command **Run** from history.
    - **Batch selective restore**: check only the windows you currently need, choose whether to **Merge into original tmux sessions** (default) or create **Separate tmux sessions**, and keep **Also rerun last command for non-Agent shells** unchecked unless desired.
    - Restored windows are tagged with `@agent_hub_record_id` so Matrix rebinds them back to their original record (`live`) with zero duplicate entries.

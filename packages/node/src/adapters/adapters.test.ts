@@ -17,6 +17,11 @@ import {
   formatCodexPolicy,
   isCodexProcess,
 } from './codex-adapter.js';
+import {
+  createInitialCodexTailState,
+  detectCodexApprovalPrompt,
+  parseCodexRolloutLine,
+} from './codex-parser.js';
 import { DshAdapter, dshProjectDirName } from './dsh-adapter.js';
 import { GenericAdapter, stripAnsi } from './generic-adapter.js';
 import { locateLatestCodexRollout } from './codex-rollout.js';
@@ -1059,6 +1064,84 @@ describe('CodexAdapter', () => {
     expect((await adapter.poll('sess-new', paneNew, procsNew)).externalSessionId).toBe(threadId);
   });
 
+  it('mirrors Codex TUI Reconnecting retry notices into the timeline and marks recovery', async () => {
+    fs.writeFileSync(
+      rolloutPath,
+      `${sessionMetaLine()}\n${JSON.stringify({
+        timestamp: new Date().toISOString(),
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'network test' }],
+        },
+      })}\n`,
+    );
+    let paneText = [
+      '› network test',
+      '',
+      '• Reconnecting... 2/5 (35s • esc to interrupt)',
+      '  └ Request timed out',
+      '  └ Tip: Type @ to mention a skill, plugin, or other artifact inline.',
+      '────────────────────────',
+      '› Ask Codex to do anything',
+    ].join('\n');
+    const adapter = new CodexAdapter({
+      codexHome: tmpDir,
+      capturePane: async () => paneText,
+    });
+    const pane = makePane({ cwd: projectDir, agentKindHint: 'codex' });
+    const procs = [{ pid: 950, ppid: 1000, comm: 'codex', args: 'codex' }];
+
+    const pollRetry = await adapter.poll('sess-retry', pane, procs);
+    expect(pollRetry.newItems.map((i) => i.kind)).toEqual(['user_message', 'system_notice']);
+    const notice = pollRetry.newItems[1];
+    expect(notice?.kind).toBe('system_notice');
+    if (notice?.kind === 'system_notice') {
+      expect(notice.level).toBe('warn');
+      expect(notice.text).toContain('Reconnecting... 2/5 (35s)');
+      expect(notice.text).toContain('Request timed out');
+    }
+
+    const pollSame = await adapter.poll('sess-retry', pane, procs);
+    expect(pollSame.newItems).toHaveLength(0);
+
+    paneText = [
+      '› network test',
+      '',
+      '• Reconnecting... 3/5 (1m 5s • esc to interrupt)',
+      '  └ Request timed out',
+      '› Ask Codex to do anything',
+    ].join('\n');
+    const pollAttempt3 = await adapter.poll('sess-retry', pane, procs);
+    expect(pollAttempt3.newItems.map((i) => i.kind)).toEqual(['system_notice']);
+    if (pollAttempt3.newItems[0]?.kind === 'system_notice') {
+      expect(pollAttempt3.newItems[0].text).toContain('Reconnecting... 3/5 (1m 5s)');
+    }
+
+    paneText = '› network test\n\n• pong\n\n› Ask Codex to do anything';
+    fs.appendFileSync(
+      rolloutPath,
+      `${JSON.stringify({
+        timestamp: new Date().toISOString(),
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: 'pong' }],
+        },
+      })}\n`,
+    );
+    const pollRecovered = await adapter.poll('sess-retry', pane, procs);
+    expect(pollRecovered.newItems.map((i) => i.kind)).toEqual(['assistant_text', 'system_notice']);
+    const recovered = pollRecovered.newItems[1];
+    expect(recovered?.kind).toBe('system_notice');
+    if (recovered?.kind === 'system_notice') {
+      expect(recovered.level).toBe('info');
+      expect(recovered.text).toContain('Connection restored');
+    }
+  });
+
   it('detects Codex processes and formats policy metadata', () => {
     expect(isCodexProcess({ pid: 1, ppid: 0, comm: 'codex', args: 'codex' })).toBe(true);
     expect(
@@ -1075,6 +1158,89 @@ describe('CodexAdapter', () => {
     expect(resolveEffectiveAgentKind(null, 'codex')).toBe('codex');
     expect(resolveEffectiveAgentKind('claude', 'codex')).toBe('claude');
     expect(resolveEffectiveAgentKind('codex', 'generic')).toBe('codex');
+  });
+});
+
+describe('Codex sandbox approval prompt detection', () => {
+  const promptScreen = [
+    '  Would you like to run the following command?',
+    '',
+    '  Environment: local',
+    '',
+    '  Reason: 是否允许 Sites 联网同步源码并打包，以发布私有投票网站？',
+    '',
+    '  $ node',
+    '  /Users/admin/.codex/plugins/cache/openai-curated-remote/sites/1.1.7/scripts/',
+    '  site-workflow.mjs --project-id appgprj_6b23df1d2e9c8191b54b09a21bcdf34f',
+    '',
+    '› 1. Yes, proceed (y)',
+    "  2. Yes, and don't ask again for commands that start with `node /Users/",
+    '     admin/.codex/plugins/cache/openai-curated-remote/sites/1.1.7/scripts/site-',
+    '     workflow.mjs --project-id appgprj_6b23df1d2e9c8191b54b09a21bcdf34f` (p)',
+    '  3. No, and tell Codex what to do differently (esc)',
+    '',
+    '  Press enter to confirm or esc to cancel',
+  ].join('\n');
+
+  it('extracts stable request id, reason, and wrapped command from the Codex TUI prompt', () => {
+    const first = detectCodexApprovalPrompt(promptScreen);
+    const second = detectCodexApprovalPrompt(promptScreen);
+    expect(first).not.toBeNull();
+    expect(first?.requestId).toMatch(/^codex-approval-[0-9a-f]{12}$/);
+    expect(first?.requestId).toBe(second?.requestId);
+    expect(first?.summary).toBe('是否允许 Sites 联网同步源码并打包，以发布私有投票网站？');
+    expect(first?.detail.reason).toBe('是否允许 Sites 联网同步源码并打包，以发布私有投票网站？');
+    expect(first?.detail.command).toContain('node /Users/admin/.codex/plugins/');
+    expect(first?.detail.command).toContain('site-workflow.mjs --project-id appgprj_');
+    expect(first?.toolName).toBe('Sandbox Command');
+  });
+
+  it('returns null for normal Codex output and handles prompts without a Reason line', () => {
+    expect(detectCodexApprovalPrompt('› hello\n\n• working\n')).toBeNull();
+    const bare = detectCodexApprovalPrompt(
+      'Would you like to run the following command?\n$ pnpm test\n› 1. Yes, proceed (y)\n',
+    );
+    expect(bare?.summary).toContain('pnpm test');
+    expect(bare?.detail.command).toBe('pnpm test');
+  });
+
+  it('extracts text blocks from array-shaped codex 0.178 tool outputs', () => {
+    const state = createInitialCodexTailState();
+    parseCodexRolloutLine(
+      JSON.stringify({
+        timestamp: '2026-12-17T15:56:39.462Z',
+        type: 'response_item',
+        payload: {
+          type: 'custom_tool_call',
+          call_id: 'call_exec',
+          name: 'exec',
+          input: 'await tools.exec_command({cmd:"npm test"})',
+        },
+      }),
+      state,
+    );
+    const parsed = parseCodexRolloutLine(
+      JSON.stringify({
+        timestamp: '2026-12-17T15:56:40.000Z',
+        type: 'response_item',
+        payload: {
+          type: 'custom_tool_call_output',
+          call_id: 'call_exec',
+          output: [
+            { type: 'input_text', text: 'Script completed\nWall time 0.1 seconds\nOutput:\n' },
+            { type: 'input_text', text: 'all tests passed' },
+          ],
+        },
+      }),
+      state,
+    );
+    const updated = parsed.items[0];
+    expect(updated?.kind).toBe('tool_call');
+    if (updated?.kind === 'tool_call') {
+      expect(updated.status).toBe('done');
+      expect(updated.output).toContain('all tests passed');
+      expect(updated.output).not.toContain('Script completed');
+    }
   });
 });
 

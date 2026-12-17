@@ -354,11 +354,13 @@ function handleToolCallItem(
 function stripCodexOutputHeader(text: string): string {
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   let start = 0;
-  while (start < lines.length && start < 12) {
+  while (start < lines.length && start < 14) {
     const line = (lines[start] ?? '').trim();
     if (
       /^Chunk ID:/i.test(line) ||
       /^Wall time:/i.test(line) ||
+      /^Script completed$/i.test(line) ||
+      /^Script running with cell ID/i.test(line) ||
       /^Process exited with code/i.test(line) ||
       /^Original token count:/i.test(line) ||
       /^Output:$/i.test(line) ||
@@ -382,6 +384,28 @@ function readExitCode(value: unknown): number | null {
     return Number.parseInt(value.trim(), 10);
   }
   return null;
+}
+
+function extractOutputText(value: unknown): string {
+  if (typeof value === 'string') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value
+      .map((part) => extractOutputText(part))
+      .filter((text) => text.length > 0)
+      .join('\n');
+  }
+  if (isRecord(value)) {
+    if (typeof value['text'] === 'string') {
+      return value['text'];
+    }
+    if (typeof value['output'] === 'string') {
+      return value['output'];
+    }
+    return JSON.stringify(value);
+  }
+  return '';
 }
 
 function extractToolOutput(output: unknown): { readonly text: string; readonly exitCode: number | null } {
@@ -412,7 +436,7 @@ function extractToolOutput(output: unknown): { readonly text: string; readonly e
     const metadata = isRecord(output['metadata']) ? output['metadata'] : null;
     exitCode = readExitCode(metadata?.['exit_code'] ?? output['exit_code']);
   } else if (Array.isArray(output)) {
-    rawText = output.map((part) => (typeof part === 'string' ? part : JSON.stringify(part))).join('\n');
+    rawText = extractOutputText(output);
   }
 
   const cleaned = stripCodexOutputHeader(rawText);
@@ -681,6 +705,23 @@ function handleEventMsg(
         ],
         signal: { type: 'work_finished', ts },
       };
+    case 'stream_error':
+    case 'warning': {
+      const base = extractErrorMessage(payload);
+      const details = asString(payload['additional_details']) ?? asString(payload['detail']);
+      const message = details ? `${base} · ${details}` : base;
+      return {
+        items: [
+          {
+            id: `codex:notice:${hashText(line)}`,
+            ts,
+            kind: 'system_notice',
+            level: 'warn',
+            text: sanitizeString(message),
+          },
+        ],
+      };
+    }
     case 'token_count':
       return handleTokenCount(payload, ts, state);
     case 'thread_settings_applied': {
@@ -809,6 +850,84 @@ export function mergeCodexItems(
   incoming: readonly TimelineItem[],
 ): TimelineItem[] {
   return mergeTimelineItems(existing, incoming);
+}
+
+export interface CodexApprovalPrompt {
+  readonly requestId: string;
+  readonly toolName: string;
+  readonly summary: string;
+  readonly detail: {
+    readonly reason: string;
+    readonly command: string;
+  };
+}
+
+function collectWrappedText(
+  lines: readonly string[],
+  startIdx: number,
+  stopPatterns: readonly RegExp[],
+): string {
+  const parts: string[] = [];
+  for (let i = startIdx; i < lines.length; i += 1) {
+    const line = (lines[i] ?? '').trim();
+    if (!line || stopPatterns.some((re) => re.test(line))) {
+      break;
+    }
+    parts.push(line);
+  }
+  return parts.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Codex 0.178 sandbox escalation prompts live only in the TUI screen (they are
+ * not written into the rollout JSONL). Detects them from `tmux capture-pane`
+ * output so Matrix can surface `waiting_approval` and Approve/Deny controls.
+ */
+export function detectCodexApprovalPrompt(screen: string): CodexApprovalPrompt | null {
+  const lines = screen.replace(/\r/g, '').split('\n').map((line) => line.trimEnd());
+  const promptIdx = lines.findIndex((line) =>
+    /would you like to run the following command\??/i.test(line),
+  );
+  if (promptIdx < 0) {
+    return null;
+  }
+
+  let reason = '';
+  const reasonIdx = lines.findIndex(
+    (line, idx) => idx > promptIdx && /^\s*Reason:\s*/i.test(line),
+  );
+  if (reasonIdx >= 0) {
+    const first = (lines[reasonIdx] ?? '').replace(/^\s*Reason:\s*/i, '').trim();
+    const continuation = collectWrappedText(lines, reasonIdx + 1, [
+      /^\$\s/,
+      /^[›>]?\s*\d+\.\s/,
+      /^(Environment|Reason|Would you|Press enter)/i,
+    ]);
+    reason = [first, continuation].filter(Boolean).join(' ').trim();
+  }
+
+  let command = '';
+  const dollarIdx = lines.findIndex((line, idx) => idx > promptIdx && /^\s*\$\s/.test(line));
+  if (dollarIdx >= 0) {
+    const first = (lines[dollarIdx] ?? '').replace(/^\s*\$\s*/, '').trim();
+    const continuation = collectWrappedText(lines, dollarIdx + 1, [
+      /^[›>]?\s*\d+\.\s/,
+      /^(Environment|Reason|Would you|Press enter)/i,
+    ]);
+    command = [first, continuation].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  }
+
+  if (!reason && !command) {
+    return null;
+  }
+  const summary = reason || `Codex requests to run: ${command.slice(0, 180)}`;
+  const requestId = `codex-approval-${hashText(`${reason}\n${command}`, 12)}`;
+  return {
+    requestId,
+    toolName: 'Sandbox Command',
+    summary,
+    detail: { reason, command },
+  };
 }
 
 export function extractCodexLastSnippet(

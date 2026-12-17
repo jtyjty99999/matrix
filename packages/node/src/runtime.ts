@@ -27,6 +27,7 @@ import {
 import { z } from 'zod';
 import { ClaudeAdapter } from './adapters/claude-adapter.js';
 import { CodexAdapter } from './adapters/codex-adapter.js';
+import { detectCodexApprovalPrompt } from './adapters/codex-parser.js';
 import { DshAdapter } from './adapters/dsh-adapter.js';
 import { GenericAdapter } from './adapters/generic-adapter.js';
 import { snapshotProcessTree, type ProcessInfo } from './adapters/proc-tree.js';
@@ -149,7 +150,10 @@ export class NodeRuntime {
     });
     this.claudeAdapter = new ClaudeAdapter({ claudeDir: options.claudeDir });
     this.dshAdapter = new DshAdapter({ dshHome: options.dshHome });
-    this.codexAdapter = new CodexAdapter({ codexHome: options.codexHome });
+    this.codexAdapter = new CodexAdapter({
+      codexHome: options.codexHome,
+      capturePane: (paneId, lines) => this.tmux.capturePane(paneId, lines),
+    });
     this.genericAdapter = new GenericAdapter(this.tmux);
     this.commandTracker = new CommandTracker();
     this.pollIntervalMs = options.pollIntervalMs ?? 2000;
@@ -734,6 +738,14 @@ export class NodeRuntime {
       for (const signal of pollRes.statusSignals) {
         nextState = applyStatusSignal(nextState, signal);
       }
+
+      const nextKind: AgentKind = resolveEffectiveAgentKind(
+        pane.agentKindHint,
+        pollRes.agentKind,
+      );
+      if (nextKind === 'codex') {
+        nextState = await this.detectCodexApproval(tracked, pane, nextState, now);
+      }
       tracked.statusState = nextState;
 
       if (pollRes.usage) {
@@ -742,11 +754,6 @@ export class NodeRuntime {
       if (pollRes.lastSnippet) {
         tracked.lastSnippet = pollRes.lastSnippet;
       }
-
-      const nextKind: AgentKind = resolveEffectiveAgentKind(
-        pane.agentKindHint,
-        pollRes.agentKind,
-      );
 
       const nextSummary: SessionSummary = {
         ...tracked.summary,
@@ -1202,12 +1209,74 @@ export class NodeRuntime {
     return null;
   }
 
+  private async detectCodexApproval(
+    tracked: TrackedSession,
+    pane: DiscoveredPane,
+    state: StatusState,
+    now: number,
+  ): Promise<StatusState> {
+    const pendingCodexIds = state.pendingApprovalIds.filter((id) =>
+      id.startsWith('codex-approval-'),
+    );
+    if (!state.activeWork && pendingCodexIds.length === 0) {
+      return state;
+    }
+
+    let approval: ReturnType<typeof detectCodexApprovalPrompt> = null;
+    try {
+      const screen = await this.tmux.capturePane(pane.paneId, 80);
+      approval = detectCodexApprovalPrompt(screen);
+    } catch {
+      return state;
+    }
+
+    if (approval) {
+      const isNew = !state.pendingApprovalIds.includes(approval.requestId);
+      const next = applyStatusSignal(state, {
+        type: 'approval_requested',
+        requestId: approval.requestId,
+        ts: now,
+      });
+      if (isNew) {
+        const item: Extract<TimelineItem, { kind: 'approval_request' }> = {
+          id: `approval:${approval.requestId}`,
+          ts: now,
+          kind: 'approval_request',
+          requestId: approval.requestId,
+          toolName: approval.toolName,
+          summary: approval.summary,
+          detail: approval.detail,
+          source: 'terminal',
+        };
+        tracked.extraItems = mergeTimelineItems(tracked.extraItems, [item]);
+        this.sink?.emitEvent({
+          kind: 'timeline.append',
+          sessionId: tracked.summary.id,
+          items: [item],
+        });
+        tracked.lastSnippet = approval.summary;
+      }
+      return next;
+    }
+
+    let next = state;
+    for (const requestId of pendingCodexIds) {
+      next = applyStatusSignal(next, { type: 'approval_resolved', requestId, ts: now });
+    }
+    return next;
+  }
+
   private async executeSessionAction(tracked: TrackedSession, action: SessionAction): Promise<void> {
     const paneId = tracked.pane.paneId;
     const ts = Date.now();
+    const isCodex = tracked.summary.agentKind === 'codex';
     switch (action.kind) {
       case 'approve':
-        await this.tmux.sendInput(paneId, 'y', true);
+        if (isCodex) {
+          await this.tmux.sendKey(paneId, 'y');
+        } else {
+          await this.tmux.sendInput(paneId, 'y', true);
+        }
         tracked.statusState = applyStatusSignal(tracked.statusState, {
           type: 'approval_resolved',
           requestId: action.requestId ?? tracked.statusState.pendingApprovalIds[0] ?? 'manual',
@@ -1215,7 +1284,11 @@ export class NodeRuntime {
         });
         break;
       case 'deny':
-        await this.tmux.sendInput(paneId, 'n', true);
+        if (isCodex) {
+          await this.tmux.sendKey(paneId, 'Escape');
+        } else {
+          await this.tmux.sendInput(paneId, 'n', true);
+        }
         tracked.statusState = applyStatusSignal(tracked.statusState, {
           type: 'approval_resolved',
           requestId: action.requestId ?? tracked.statusState.pendingApprovalIds[0] ?? 'manual',

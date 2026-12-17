@@ -7,7 +7,6 @@ import {
 } from '@agent-hub/shared';
 import type { DiscoveredPane } from '../tmux/driver.js';
 import { extractAgentCliOptions } from '../history/command-tracker.js';
-import { stripAnsi } from './generic-adapter.js';
 import type { ProcessInfo } from './proc-tree.js';
 import type { AdapterPollResult, AgentAdapter } from './types.js';
 import {
@@ -19,10 +18,12 @@ import {
 } from './codex-parser.js';
 import {
   locateLatestCodexRollout,
+  normalizeCodexCwd,
   readCodexNewLines,
   resolveCodexHome,
   type LocatedCodexRollout,
 } from './codex-rollout.js';
+import { CodexTuiTracker } from './codex-tui-inspector.js';
 
 export interface CodexAdapterOptions {
   readonly codexHome?: string;
@@ -32,17 +33,9 @@ export interface CodexAdapterOptions {
 const ROLLOUT_MTIME_SLACK_MS = 1_000;
 const PENDING_INPUT_TTL_MS = 5 * 60_000;
 const PENDING_INPUT_FUTURE_SKEW_MS = 250;
-const CODEX_RECONNECT_RE =
-  /^\s*[•●]\s*Reconnecting\.\.\.\s*(\d+)\/(\d+)\s*\(([^)]*)\)\s*$/;
-const CODEX_RECONNECT_DETAIL_RE = /^\s*[└├]\s*(.+)$/;
+const TUI_CAPTURE_LINES = 80;
 const CODEX_RESUME_THREAD_RE =
   /\bresume\b\s+['"]?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})['"]?/i;
-
-interface PaneRetryState {
-  readonly attempt: number;
-  readonly itemId: string;
-  readonly fingerprint: string;
-}
 
 export class CodexAdapter implements AgentAdapter {
   public readonly kind = 'codex' as const;
@@ -50,8 +43,7 @@ export class CodexAdapter implements AgentAdapter {
   private readonly capturePane: CodexAdapterOptions['capturePane'];
   private readonly states = new Map<string, CodexTailState>();
   private readonly pendingInputs = new Map<string, number>();
-  private readonly paneRetryStates = new Map<string, PaneRetryState>();
-  private readonly awaitingRecoveryNotice = new Set<string>();
+  private readonly tuiTracker = new CodexTuiTracker();
 
   public constructor(options: CodexAdapterOptions = {}) {
     this.codexHome = resolveCodexHome(options.codexHome);
@@ -61,6 +53,11 @@ export class CodexAdapter implements AgentAdapter {
   /** Records that a prompt submitted at `ts` is waiting for its rollout to appear. */
   public noteInput(sessionId: string, ts = Date.now()): void {
     this.pendingInputs.set(sessionId, ts);
+  }
+
+  /** Debounces re-detecting a TUI approval prompt right after Matrix approves/denies it. */
+  public noteApprovalResolved(sessionId: string, requestId: string, ts = Date.now()): void {
+    this.tuiTracker.noteApprovalResolved(sessionId, requestId, ts);
   }
 
   public async poll(
@@ -102,22 +99,32 @@ export class CodexAdapter implements AgentAdapter {
       }
     }
 
-    const retrying = await this.collectPaneRetryNotice(sessionId, pane, newItems);
-    if (retrying) {
-      signals.push({ type: 'work_started', ts: Date.now() });
+    let capturedScreen: string | undefined;
+    let activeApprovalSummary: string | undefined;
+
+    if (this.capturePane) {
+      try {
+        capturedScreen = await this.capturePane(pane.paneId, TUI_CAPTURE_LINES);
+      } catch {
+        // Pane may have just exited; non-fatal.
+      }
     }
-    if (
-      this.awaitingRecoveryNotice.has(sessionId) &&
-      newItems.some((item) => item.kind === 'assistant_text')
-    ) {
-      this.awaitingRecoveryNotice.delete(sessionId);
-      newItems.push({
-        id: `codex:recovered:${sessionId}:${Date.now()}`,
-        ts: Date.now(),
-        kind: 'system_notice',
-        level: 'info',
-        text: 'Connection restored — Codex responded after retrying.',
-      });
+
+    if (capturedScreen !== undefined) {
+      const hasAssistantReply = newItems.some((item) => item.kind === 'assistant_text');
+      const inspection = this.tuiTracker.inspect(
+        sessionId,
+        capturedScreen,
+        hasAssistantReply,
+        Date.now(),
+      );
+      if (inspection.items.length > 0) {
+        newItems.push(...inspection.items);
+      }
+      if (inspection.signals.length > 0) {
+        signals.push(...inspection.signals);
+      }
+      activeApprovalSummary = inspection.activeApprovalSummary;
     }
 
     if (newItems.length > 0) {
@@ -139,7 +146,8 @@ export class CodexAdapter implements AgentAdapter {
       usage: state.usage,
       newItems,
       statusSignals: signals,
-      lastSnippet: extractCodexLastSnippet(state.items),
+      lastSnippet: activeApprovalSummary ?? extractCodexLastSnippet(state.items),
+      capturedScreen,
     };
   }
 
@@ -151,81 +159,7 @@ export class CodexAdapter implements AgentAdapter {
   public forget(sessionId: string): void {
     this.states.delete(sessionId);
     this.pendingInputs.delete(sessionId);
-    this.paneRetryStates.delete(sessionId);
-    this.awaitingRecoveryNotice.delete(sessionId);
-  }
-
-  /**
-   * Codex's retry/stream-error events are transient and never persisted to the
-   * rollout JSONL, so mirror the TUI's "Reconnecting... n/m (...)" status from
-   * the captured pane into the Chat timeline as a warning notice.
-   */
-  private async collectPaneRetryNotice(
-    sessionId: string,
-    pane: DiscoveredPane,
-    newItems: TimelineItem[],
-  ): Promise<boolean> {
-    if (!this.capturePane) {
-      return false;
-    }
-    let raw = '';
-    try {
-      raw = await this.capturePane(pane.paneId, 60);
-    } catch {
-      return this.paneRetryStates.has(sessionId);
-    }
-    const lines = stripAnsi(raw)
-      .split('\n')
-      .map((line) => line.trimEnd());
-    let matchIndex = -1;
-    let match: RegExpExecArray | null = null;
-    for (let i = lines.length - 1; i >= 0; i -= 1) {
-      const candidate = CODEX_RECONNECT_RE.exec(lines[i] ?? '');
-      if (candidate) {
-        match = candidate;
-        matchIndex = i;
-        break;
-      }
-    }
-    if (!match) {
-      if (this.paneRetryStates.delete(sessionId)) {
-        this.awaitingRecoveryNotice.add(sessionId);
-      }
-      return false;
-    }
-    const attempt = Number.parseInt(match[1] ?? '0', 10) || 0;
-    const total = match[2] ?? '?';
-    const elapsed = (match[3] ?? '').split('•')[0]?.trim() ?? '';
-    const details: string[] = [];
-    for (let i = matchIndex + 1; i < lines.length && details.length < 2; i += 1) {
-      const line = (lines[i] ?? '').trim();
-      if (line.length === 0) {
-        continue;
-      }
-      const detail = CODEX_RECONNECT_DETAIL_RE.exec(lines[i] ?? '');
-      if (detail?.[1]) {
-        details.push(detail[1].trim());
-      } else {
-        break;
-      }
-    }
-    const text = `Reconnecting... ${attempt}/${total}${elapsed ? ` (${elapsed})` : ''}${
-      details.length > 0 ? ` · ${details.join(' · ')}` : ''
-    }`;
-    const itemId = `codex:retry:${sessionId}:${attempt}`;
-    const previous = this.paneRetryStates.get(sessionId);
-    if (previous && previous.fingerprint === text) {
-      return true;
-    }
-    this.paneRetryStates.set(sessionId, { attempt, itemId, fingerprint: text });
-    newItems.push({
-      id: itemId,
-      ts: Date.now(),
-      kind: 'system_notice',
-      level: 'warn',
-      text,
-    });
-    return true;
+    this.tuiTracker.forget(sessionId);
   }
 
   private syncRolloutBinding(
@@ -235,6 +169,7 @@ export class CodexAdapter implements AgentAdapter {
     descendants: readonly ProcessInfo[],
   ): void {
     state.windowCreatedAtMs = pane.windowCreatedAtMs ?? 0;
+    state.cwd = pane.cwd ? normalizeCodexCwd(pane.cwd) : null;
     this.trackCodexProcesses(state, descendants);
 
     if (state.rolloutPath && fs.existsSync(state.rolloutPath)) {
@@ -279,7 +214,7 @@ export class CodexAdapter implements AgentAdapter {
   }
 
   /**
-   * Decides which unbound session in the same cwd owns a newly created rollout.
+   * Decides which unbound session in the *same cwd* owns a newly created rollout.
    * Prefers the session with the most recent submitted input around the rollout's
    * mtime; otherwise falls back to the most recently created tmux window.
    */
@@ -289,9 +224,13 @@ export class CodexAdapter implements AgentAdapter {
       readonly windowCreatedAtMs: number;
       readonly pendingAt: number | null;
     }
+    const targetCwd = normalizeCodexCwd(located.cwd);
     const candidates: Candidate[] = [];
     for (const [id, state] of this.states) {
       if (state.rolloutPath && fs.existsSync(state.rolloutPath)) {
+        continue;
+      }
+      if (state.cwd && state.cwd !== targetCwd) {
         continue;
       }
       if (rolloutFloorMs(state.windowCreatedAtMs) > located.mtimeMs) {

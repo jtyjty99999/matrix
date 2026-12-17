@@ -258,6 +258,7 @@ export const TRANSLATIONS = {
     'create.browseConfirm': 'Use This Directory',
     'create.browseEmpty': 'No subdirectories here',
     'create.browseLoading': 'Loading directories…',
+    'create.browseRefresh': 'Refresh / Open path',
     'create.browseError': 'Failed to load directories',
 
     'nodes.title': 'Connected Machines (Nodes)',
@@ -325,6 +326,7 @@ export const TRANSLATIONS = {
     'native.switchHub': 'Scan QR to switch Hub',
     'native.scanning': 'Opening camera…',
     'native.scanFailed': 'Camera scan failed — please try again',
+    'native.hubUnreachable': 'Cannot reach Hub — check Wi-Fi / Tailscale and --host 0.0.0.0',
     'native.invalidQr': 'Unrecognized Matrix pairing QR code',
   },
   zh: {
@@ -520,6 +522,7 @@ export const TRANSLATIONS = {
     'create.browseConfirm': '选择当前目录',
     'create.browseEmpty': '此目录下没有子目录',
     'create.browseLoading': '正在读取目录…',
+    'create.browseRefresh': '刷新 / 进入路径',
     'create.browseError': '目录加载失败',
 
     'nodes.title': '已连接机器（Nodes）',
@@ -587,6 +590,7 @@ export const TRANSLATIONS = {
     'native.switchHub': '扫描切换 Hub',
     'native.scanning': '正在打开相机…',
     'native.scanFailed': '扫码失败，请重试',
+    'native.hubUnreachable': '无法连接 Hub，请确认已用 --host 0.0.0.0 启动且在同一 Wi-Fi / Tailscale 网络',
     'native.invalidQr': '无法识别该二维码，请扫描电脑端 Matrix「手机扫码」中的二维码',
   },
 } as const;

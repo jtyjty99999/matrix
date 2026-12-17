@@ -1,18 +1,13 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
-
-vi.mock('@capacitor/core', () => ({
-  Capacitor: {
-    getPlatform: vi.fn(() => 'ios'),
-    isNativePlatform: vi.fn(() => true),
-  },
-}));
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@capacitor/app', () => ({
   App: {
     addListener: vi.fn(async () => ({ remove: vi.fn(async () => undefined) })),
     exitApp: vi.fn(async () => undefined),
-    getLaunchUrl: vi.fn(async () => undefined as { url: string } | undefined),
+    getLaunchUrl: vi.fn(async () => ({
+      url: 'matrix://pair?hub=http%3A%2F%2F100.1.2.3%3A7777&token=abcdefghijklmnop1234',
+    })),
   },
 }));
 
@@ -34,7 +29,6 @@ vi.mock('@capacitor/barcode-scanner', () => ({
 }));
 
 import { App } from '@capacitor/app';
-import { Capacitor } from '@capacitor/core';
 import { StatusBar } from '@capacitor/status-bar';
 import {
   attachNativeBackHandler,
@@ -45,6 +39,26 @@ import {
   syncNativeStatusBar,
 } from './mobile-native.js';
 
+function setMockCapacitor(options: {
+  readonly native: boolean;
+  readonly platform: string;
+  readonly prefs?: {
+    readonly get: ReturnType<typeof vi.fn>;
+    readonly set: ReturnType<typeof vi.fn>;
+  };
+} | null): void {
+  const win = window as unknown as { Capacitor?: unknown };
+  if (!options) {
+    delete win.Capacitor;
+    return;
+  }
+  win.Capacitor = {
+    isNativePlatform: () => options.native,
+    getPlatform: () => options.platform,
+    Plugins: options.prefs ? { Preferences: options.prefs } : {},
+  };
+}
+
 function getAppListenerCalls(): Array<[string, unknown]> {
   return (
     App.addListener as unknown as {
@@ -53,38 +67,71 @@ function getAppListenerCalls(): Array<[string, unknown]> {
   ).mock.calls;
 }
 
+beforeEach(() => {
+  setMockCapacitor({ native: true, platform: 'ios' });
+});
+
 afterEach(() => {
   vi.clearAllMocks();
-  vi.mocked(Capacitor.getPlatform).mockReturnValue('ios');
-  vi.mocked(Capacitor.isNativePlatform).mockReturnValue(true);
-  vi.mocked(App.getLaunchUrl).mockResolvedValue(undefined);
+  setMockCapacitor(null);
 });
 
 describe('mobile native bridge detection', () => {
-  it('detects ios/android platforms and treats web as non-native', () => {
+  it('detects ios/android platforms via window.Capacitor and treats web as non-native', () => {
     expect(getNativeMobilePlatform()).toBe('ios');
     expect(isNativeMobileApp()).toBe(true);
 
-    vi.mocked(Capacitor.getPlatform).mockReturnValue('android');
+    setMockCapacitor({ native: true, platform: 'android' });
     expect(getNativeMobilePlatform()).toBe('android');
 
-    vi.mocked(Capacitor.getPlatform).mockReturnValue('web');
+    setMockCapacitor({ native: false, platform: 'web' });
     expect(getNativeMobilePlatform()).toBe('web');
+    expect(isNativeMobileApp()).toBe(false);
+
+    setMockCapacitor(null);
     expect(isNativeMobileApp()).toBe(false);
   });
 });
 
 describe('scanAndOpenPairing', () => {
-  it('navigates to the parsed Tailscale pairing target URL', async () => {
+  it('probes health, remembers the Hub in native Preferences, and navigates', async () => {
+    const prefGet = vi.fn(async (_opts: { readonly key: string }) => ({ value: null as string | null }));
+    const prefSet = vi.fn(async (_opts: { readonly key: string; readonly value: string }) => undefined);
+    setMockCapacitor({ native: true, platform: 'ios', prefs: { get: prefGet, set: prefSet } });
+
     const navigate = vi.fn();
+    const checkHealth = vi.fn(async () => true);
     const target =
       'http://100.88.12.34:7777/#mobile_token=abcdefghijklmnop1234&session=s1';
     const outcome = await scanAndOpenPairing({
       scan: async () => target,
+      checkHealth,
       navigate,
     });
     expect(outcome).toEqual({ status: 'navigated', targetUrl: target });
+    expect(checkHealth).toHaveBeenCalledWith('http://100.88.12.34:7777');
+    expect(prefSet).toHaveBeenCalledTimes(1);
+    const savedArg = prefSet.mock.calls[0]?.[0] as unknown as {
+      readonly key: string;
+      readonly value: string;
+    };
+    expect(savedArg.key).toBe('matrix.mobile.hubs.v1');
+    expect(savedArg.value).toContain('http://100.88.12.34:7777');
     expect(navigate).toHaveBeenCalledWith(target);
+  });
+
+  it('returns HUB_UNREACHABLE and does not navigate when health probe fails', async () => {
+    const navigate = vi.fn();
+    const rememberHub = vi.fn(async () => undefined);
+    const outcome = await scanAndOpenPairing({
+      scan: async () => 'http://100.88.12.34:7777/#mobile_token=abcdefghijklmnop1234',
+      checkHealth: async () => false,
+      rememberHub,
+      navigate,
+    });
+    expect(outcome).toEqual({ status: 'error', error: 'HUB_UNREACHABLE' });
+    expect(rememberHub).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('returns cancelled for empty scans and cancelled camera errors', async () => {
@@ -144,7 +191,7 @@ describe('attachNativeBackHandler', () => {
   });
 
   it('returns a no-op disposer on web', async () => {
-    vi.mocked(Capacitor.isNativePlatform).mockReturnValue(false);
+    setMockCapacitor(null);
     const dispose = await attachNativeBackHandler(() => false);
     expect(App.addListener).not.toHaveBeenCalled();
     expect(typeof dispose).toBe('function');
@@ -152,27 +199,26 @@ describe('attachNativeBackHandler', () => {
 });
 
 describe('attachNativeUrlOpenHandler', () => {
-  it('delivers cold-start launch URL and subsequent appUrlOpen events', async () => {
-    vi.mocked(App.getLaunchUrl).mockResolvedValue({
-      url: 'matrix://pair?hub=http%3A%2F%2F100.1.2.3%3A7777&token=abcdefghijklmnop1234',
-    });
+  it('subscribes only to warm-start appUrlOpen and never replays cold-start getLaunchUrl', async () => {
     const onUrl = vi.fn();
     await attachNativeUrlOpenHandler(onUrl);
-    expect(onUrl).toHaveBeenCalledWith(
-      'matrix://pair?hub=http%3A%2F%2F100.1.2.3%3A7777&token=abcdefghijklmnop1234',
-    );
+    // Regression guard (C2): remote web must not re-consume cold-start getLaunchUrl.
+    expect(App.getLaunchUrl).not.toHaveBeenCalled();
+    expect(onUrl).not.toHaveBeenCalled();
+
     const listenerFn = getAppListenerCalls().find((call) => call[0] === 'appUrlOpen')?.[1] as (event: {
       url: string;
     }) => void;
     listenerFn({ url: 'matrix://pair?hub=http%3A%2F%2F100.1.2.4%3A7777' });
-    expect(onUrl).toHaveBeenCalledTimes(2);
+    expect(onUrl).toHaveBeenCalledTimes(1);
+    expect(onUrl).toHaveBeenCalledWith('matrix://pair?hub=http%3A%2F%2F100.1.2.4%3A7777');
   });
 
   it('is a no-op on web', async () => {
-    vi.mocked(Capacitor.isNativePlatform).mockReturnValue(false);
+    setMockCapacitor(null);
     const onUrl = vi.fn();
     const dispose = await attachNativeUrlOpenHandler(onUrl);
-    expect(App.getLaunchUrl).not.toHaveBeenCalled();
+    expect(App.addListener).not.toHaveBeenCalled();
     expect(typeof dispose).toBe('function');
   });
 });
@@ -183,7 +229,7 @@ describe('syncNativeStatusBar', () => {
     expect(StatusBar.setStyle).toHaveBeenCalledWith({ style: 'DARK' });
     expect(StatusBar.setBackgroundColor).not.toHaveBeenCalled();
 
-    vi.mocked(Capacitor.getPlatform).mockReturnValue('android');
+    setMockCapacitor({ native: true, platform: 'android' });
     await syncNativeStatusBar({ backgroundColor: '#f8fafc', isDark: false });
     expect(StatusBar.setStyle).toHaveBeenLastCalledWith({ style: 'LIGHT' });
     expect(StatusBar.setBackgroundColor).toHaveBeenLastCalledWith({ color: '#f8fafc' });

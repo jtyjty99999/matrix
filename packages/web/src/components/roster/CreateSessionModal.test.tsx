@@ -14,8 +14,18 @@ afterEach(() => {
 const NODES: NodeSummary[] = [
   {
     id: 'local',
-    name: 'mac-mini',
+    name: 'macbook',
     kind: 'local',
+    hostname: 'macbook',
+    os: 'darwin',
+    status: 'online',
+    lastSeenAt: Date.now(),
+    createdAt: Date.now(),
+  },
+  {
+    id: 'node_mini',
+    name: 'mac-mini',
+    kind: 'remote',
     hostname: 'mac-mini',
     os: 'darwin',
     status: 'online',
@@ -25,7 +35,7 @@ const NODES: NodeSummary[] = [
 ];
 
 describe('CreateSessionModal directory picker', () => {
-  it('opens the node directory picker and fills cwd with the selected folder', async () => {
+  it('opens the node directory picker, fills cwd, and clears cwd when switching target node', async () => {
     vi.spyOn(apiClient, 'listNodeDirectories').mockImplementation(
       async (_nodeId: string, dirPath?: string) => {
         if (dirPath === '/Users/mini/projects') {
@@ -67,5 +77,11 @@ describe('CreateSessionModal directory picker', () => {
       );
     });
     expect(screen.queryByTestId('dir-picker-modal')).toBeNull();
+
+    // Switching target node clears stale path belonging to previous node
+    fireEvent.change(screen.getByTestId('create-session-node'), {
+      target: { value: 'node_mini' },
+    });
+    expect((screen.getByTestId('create-session-cwd') as HTMLInputElement).value).toBe('');
   });
 });

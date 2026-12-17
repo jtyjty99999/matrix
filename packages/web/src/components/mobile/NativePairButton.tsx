@@ -26,9 +26,13 @@ export function NativePairButton({ variant }: NativePairButtonProps) {
     try {
       const outcome = await scanAndOpenPairing();
       if (outcome.status === 'error') {
-        setError(
-          outcome.error === 'SCAN_FAILED' ? t('native.scanFailed') : t('native.invalidQr'),
-        );
+        const message =
+          outcome.error === 'SCAN_FAILED'
+            ? t('native.scanFailed')
+            : outcome.error === 'HUB_UNREACHABLE'
+              ? t('native.hubUnreachable')
+              : t('native.invalidQr');
+        setError(message);
       }
     } finally {
       setScanning(false);

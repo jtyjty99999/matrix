@@ -192,6 +192,16 @@ async function runNodeStart(flags: Record<string, string | boolean>): Promise<vo
   const name = typeof flags['name'] === 'string' ? flags['name'] : os.hostname();
   const socketName = typeof flags['tmux-socket'] === 'string' ? flags['tmux-socket'] : undefined;
   const codexHome = typeof flags['codex-home'] === 'string' ? flags['codex-home'] : undefined;
+  const browseRootRaw =
+    typeof flags['browse-root'] === 'string'
+      ? flags['browse-root']
+      : process.env['AGENT_NODE_BROWSE_ROOTS'];
+  const browseRoots = browseRootRaw
+    ? browseRootRaw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : undefined;
 
   if (!hubWsUrl || !nodeId || !token) {
     throw new Error('Required: --hub <ws(s)://.../ws/node> --node-id <id> --token <token>');
@@ -203,6 +213,7 @@ async function runNodeStart(flags: Record<string, string | boolean>): Promise<vo
     hubUrl: hubWsUrl,
     socketName,
     codexHome,
+    browseRoots,
   });
   const client = new WsNodeClient({
     hubWsUrl,

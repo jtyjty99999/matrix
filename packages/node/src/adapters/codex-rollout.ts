@@ -14,11 +14,24 @@ const zstdDecompressSync: ZstdDecompressFn | null =
 
 const MAX_SCAN_DEPTH = 5;
 const MAX_CANDIDATES = 60;
+const MAX_META_CACHE_ENTRIES = 256;
 const FIRST_LINE_CHUNK_BYTES = 64 * 1024;
 const MAX_FIRST_LINE_BYTES = 1024 * 1024;
 const ROLLOUT_FILENAME_RE = /^rollout-.*\.jsonl(?:\.zst)?$/;
 const UUID_IN_FILENAME_RE =
   /rollout-.*-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(?:\.zst)?$/i;
+
+interface CachedRolloutMeta {
+  readonly mtimeMs: number;
+  readonly size: number;
+  readonly meta: ParsedCodexMeta | null;
+}
+
+const rolloutMetaCache = new Map<string, CachedRolloutMeta>();
+
+export function clearCodexRolloutMetaCache(): void {
+  rolloutMetaCache.clear();
+}
 
 export interface LocatedCodexRollout {
   readonly filePath: string;
@@ -45,7 +58,7 @@ export function resolveCodexHome(explicit?: string): string {
   );
 }
 
-function normalizeCwd(cwd: string): string {
+export function normalizeCodexCwd(cwd: string): string {
   let resolved = cwd;
   try {
     resolved = fs.realpathSync(cwd);
@@ -59,8 +72,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function collectRolloutFiles(rootDir: string): Array<{ readonly filePath: string; readonly mtimeMs: number }> {
-  const files: Array<{ readonly filePath: string; readonly mtimeMs: number }> = [];
+interface ScannedRolloutFile {
+  readonly filePath: string;
+  readonly mtimeMs: number;
+  readonly size: number;
+}
+
+function collectRolloutFiles(rootDir: string): ScannedRolloutFile[] {
+  const files: ScannedRolloutFile[] = [];
   const stack: Array<{ readonly dir: string; readonly depth: number }> = [
     { dir: rootDir, depth: 0 },
   ];
@@ -86,7 +105,7 @@ function collectRolloutFiles(rootDir: string): Array<{ readonly filePath: string
       }
       try {
         const stat = fs.statSync(fullPath);
-        files.push({ filePath: fullPath, mtimeMs: stat.mtimeMs });
+        files.push({ filePath: fullPath, mtimeMs: stat.mtimeMs, size: stat.size });
       } catch {
         // Ignore transient files
       }
@@ -206,6 +225,27 @@ function parseMetaRecord(record: Record<string, unknown>, filePath: string): Par
   };
 }
 
+function readCachedRolloutMeta(candidate: ScannedRolloutFile): ParsedCodexMeta | null {
+  const cached = rolloutMetaCache.get(candidate.filePath);
+  if (cached && cached.mtimeMs === candidate.mtimeMs && cached.size === candidate.size) {
+    return cached.meta;
+  }
+  const record = readFirstJsonLine(candidate.filePath);
+  const meta = record ? parseMetaRecord(record, candidate.filePath) : null;
+  if (rolloutMetaCache.size >= MAX_META_CACHE_ENTRIES) {
+    const oldestKey = rolloutMetaCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      rolloutMetaCache.delete(oldestKey);
+    }
+  }
+  rolloutMetaCache.set(candidate.filePath, {
+    mtimeMs: candidate.mtimeMs,
+    size: candidate.size,
+    meta,
+  });
+  return meta;
+}
+
 export function locateLatestCodexRollout(
   codexHome: string,
   cwd: string,
@@ -214,13 +254,13 @@ export function locateLatestCodexRollout(
   if (!cwd) {
     return null;
   }
-  const targetCwd = normalizeCwd(cwd);
+  const targetCwd = normalizeCodexCwd(cwd);
   const roots = [path.join(codexHome, 'sessions')];
   if (options.includeArchived) {
     roots.push(path.join(codexHome, 'archived_sessions'));
   }
 
-  const candidates: Array<{ readonly filePath: string; readonly mtimeMs: number }> = [];
+  const candidates: ScannedRolloutFile[] = [];
   const seenPaths = new Set<string>();
   for (const root of roots) {
     for (const candidate of collectRolloutFiles(root)) {
@@ -238,15 +278,11 @@ export function locateLatestCodexRollout(
     if (options.excludePaths?.has(candidate.filePath)) {
       continue;
     }
-    const record = readFirstJsonLine(candidate.filePath);
-    if (!record) {
-      continue;
-    }
-    const meta = parseMetaRecord(record, candidate.filePath);
+    const meta = readCachedRolloutMeta(candidate);
     if (!meta || meta.isSubagent) {
       continue;
     }
-    if (normalizeCwd(meta.cwd) !== targetCwd) {
+    if (normalizeCodexCwd(meta.cwd) !== targetCwd) {
       continue;
     }
     const located: LocatedCodexRollout = {
@@ -273,9 +309,9 @@ export function locateLatestCodexRollout(
 function clearCodexContent(state: CodexTailState): void {
   state.usage = null;
   state.lastUsageKey = null;
+  state.currentTurnId = null;
   state.items = [];
   state.toolCallByCallId.clear();
-  state.approvalByRequestId.clear();
 }
 
 function splitLinesWithPartial(state: CodexTailState, chunk: string): string[] {

@@ -1,22 +1,35 @@
-import crypto from 'node:crypto';
 import {
   mergeTimelineItems,
-  redactSensitiveText,
   type StatusSignal,
   type TimelineItem,
   type TokenUsage,
 } from '@agent-hub/shared';
+import {
+  asNumber,
+  asString,
+  extractMessageText,
+  extractToolCallPayload,
+  extractToolOutput,
+  hashText,
+  isRecord,
+  MAX_CODEX_TOOL_OUTPUT_CHARS,
+  readExitCode,
+  sanitizeString,
+  sanitizeUnknown,
+} from './codex-sanitize.js';
+export {
+  detectCodexApprovalPrompt,
+  type CodexApprovalPrompt,
+} from './codex-tui-inspector.js';
+export { MAX_CODEX_TOOL_OUTPUT_CHARS };
 
-export const MAX_CODEX_TOOL_OUTPUT_CHARS = 32_000;
 const MAX_TITLE_CHARS = 80;
-const MAX_SANITIZE_DEPTH = 4;
-const MAX_SANITIZE_STRING = 8_000;
 
 type ToolCallItem = Extract<TimelineItem, { kind: 'tool_call' }>;
-type ApprovalItem = Extract<TimelineItem, { kind: 'approval_request' }>;
 
 export interface CodexTailState {
   externalSessionId: string | null;
+  cwd: string | null;
   rolloutPath: string | null;
   isZstd: boolean;
   inode: number;
@@ -30,11 +43,11 @@ export interface CodexTailState {
   sandboxPolicy: string | null;
   gitBranch: string | null;
   title: string | null;
+  currentTurnId: string | null;
   usage: TokenUsage | null;
   lastUsageKey: string | null;
   items: TimelineItem[];
   toolCallByCallId: Map<string, ToolCallItem>;
-  approvalByRequestId: Map<string, ApprovalItem>;
   codexPids: number[];
   minRolloutMtimeMs: number;
   windowCreatedAtMs: number;
@@ -48,6 +61,7 @@ export interface CodexLineParseResult {
 export function createInitialCodexTailState(): CodexTailState {
   return {
     externalSessionId: null,
+    cwd: null,
     rolloutPath: null,
     isZstd: false,
     inode: 0,
@@ -61,11 +75,11 @@ export function createInitialCodexTailState(): CodexTailState {
     sandboxPolicy: null,
     gitBranch: null,
     title: null,
+    currentTurnId: null,
     usage: null,
     lastUsageKey: null,
     items: [],
     toolCallByCallId: new Map(),
-    approvalByRequestId: new Map(),
     codexPids: [],
     minRolloutMtimeMs: 0,
     windowCreatedAtMs: 0,
@@ -95,23 +109,11 @@ export function resetCodexTailState(
   state.sandboxPolicy = null;
   state.gitBranch = null;
   state.title = null;
+  state.currentTurnId = null;
   state.usage = null;
   state.lastUsageKey = null;
   state.items = [];
   state.toolCallByCallId.clear();
-  state.approvalByRequestId.clear();
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function asString(value: unknown): string | null {
-  return typeof value === 'string' ? value : null;
-}
-
-function asNumber(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
 function parseTimestamp(value: unknown): number {
@@ -123,10 +125,6 @@ function parseTimestamp(value: unknown): number {
     return value < 10_000_000_000 ? value * 1000 : value;
   }
   return Date.now();
-}
-
-function hashText(value: string, maxLen = 16): string {
-  return crypto.createHash('sha1').update(value).digest('hex').slice(0, maxLen);
 }
 
 function toTitle(text: string): string | null {
@@ -185,6 +183,10 @@ function handleSessionMeta(payload: Record<string, unknown>, state: CodexTailSta
 }
 
 function handleTurnContext(payload: Record<string, unknown>, state: CodexTailState): void {
+  const turnId = asString(payload['turn_id']);
+  if (turnId) {
+    state.currentTurnId = turnId;
+  }
   const model = asString(payload['model']);
   if (model) {
     state.model = model;
@@ -197,68 +199,6 @@ function handleTurnContext(payload: Record<string, unknown>, state: CodexTailSta
   if (sandboxPolicy !== null) {
     state.sandboxPolicy = sandboxPolicy;
   }
-}
-
-function sanitizeString(value: string): string {
-  const redacted = redactSensitiveText(value);
-  return redacted.length > MAX_SANITIZE_STRING
-    ? `${redacted.slice(0, MAX_SANITIZE_STRING)}\n... [truncated]`
-    : redacted;
-}
-
-function sanitizeUnknown(value: unknown, depth = 0): unknown {
-  if (typeof value === 'string') {
-    return sanitizeString(value);
-  }
-  if (value === null || typeof value === 'number' || typeof value === 'boolean') {
-    return value;
-  }
-  if (depth >= MAX_SANITIZE_DEPTH) {
-    return '[nested data omitted]';
-  }
-  if (Array.isArray(value)) {
-    return value.slice(0, 100).map((item) => sanitizeUnknown(item, depth + 1));
-  }
-  if (isRecord(value)) {
-    const out: Record<string, unknown> = {};
-    let count = 0;
-    for (const [key, item] of Object.entries(value)) {
-      if (count >= 80) {
-        break;
-      }
-      out[key] = sanitizeUnknown(item, depth + 1);
-      count += 1;
-    }
-    return out;
-  }
-  return undefined;
-}
-
-function extractMessageText(content: unknown): string {
-  if (typeof content === 'string') {
-    return content;
-  }
-  if (!Array.isArray(content)) {
-    return '';
-  }
-  const parts: string[] = [];
-  for (const part of content) {
-    if (typeof part === 'string') {
-      parts.push(part);
-      continue;
-    }
-    if (!isRecord(part)) {
-      continue;
-    }
-    const blockType = asString(part['type']);
-    if (blockType === 'input_text' || blockType === 'output_text' || blockType === 'text') {
-      const text = asString(part['text']);
-      if (text && text.trim().length > 0) {
-        parts.push(text);
-      }
-    }
-  }
-  return parts.join('\n');
 }
 
 function handleMessageItem(
@@ -275,7 +215,8 @@ function handleMessageItem(
   if (!text.trim()) {
     return { items: [] };
   }
-  const id = `codex:${role}:${hashText(line)}`;
+  const msgId = asString(payload['id']);
+  const id = msgId ? `codex:${role}:${msgId}` : `codex:${role}:${hashText(line)}`;
   if (role === 'user') {
     if (isInjectedUserMessage(text)) {
       return { items: [] };
@@ -291,44 +232,6 @@ function handleMessageItem(
   return {
     items: [{ id, ts, kind: 'assistant_text', text: sanitizeString(text) }],
   };
-}
-
-function extractToolCallPayload(
-  subType: string,
-  payload: Record<string, unknown>,
-): { readonly callId: string; readonly name: string; readonly input: unknown } {
-  const callId =
-    asString(payload['call_id']) ??
-    asString(payload['id']) ??
-    `call-${hashText(JSON.stringify(payload))}`;
-  if (subType === 'local_shell_call') {
-    const action = isRecord(payload['action']) ? payload['action'] : null;
-    const command = action ? action['command'] : undefined;
-    const rendered = Array.isArray(command)
-      ? command.map((c) => String(c)).join(' ')
-      : typeof command === 'string'
-        ? command
-        : '';
-    return { callId, name: 'local_shell', input: { command: rendered } };
-  }
-  if (subType === 'custom_tool_call') {
-    return {
-      callId,
-      name: asString(payload['name']) ?? 'apply_patch',
-      input: payload['input'] ?? payload['arguments'] ?? null,
-    };
-  }
-  const name = asString(payload['name']) ?? 'tool';
-  const rawArgs = payload['arguments'];
-  let parsedArgs: unknown = rawArgs ?? payload['input'] ?? null;
-  if (typeof rawArgs === 'string') {
-    try {
-      parsedArgs = JSON.parse(rawArgs) as unknown;
-    } catch {
-      parsedArgs = rawArgs;
-    }
-  }
-  return { callId, name, input: parsedArgs };
 }
 
 function handleToolCallItem(
@@ -349,103 +252,6 @@ function handleToolCallItem(
   };
   state.toolCallByCallId.set(extracted.callId, item);
   return { items: [item] };
-}
-
-function stripCodexOutputHeader(text: string): string {
-  const lines = text.replace(/\r\n/g, '\n').split('\n');
-  let start = 0;
-  while (start < lines.length && start < 14) {
-    const line = (lines[start] ?? '').trim();
-    if (
-      /^Chunk ID:/i.test(line) ||
-      /^Wall time:/i.test(line) ||
-      /^Script completed$/i.test(line) ||
-      /^Script running with cell ID/i.test(line) ||
-      /^Process exited with code/i.test(line) ||
-      /^Original token count:/i.test(line) ||
-      /^Output:$/i.test(line) ||
-      line === ''
-    ) {
-      start += 1;
-      continue;
-    }
-    break;
-  }
-  const rest = lines.slice(start).join('\n');
-  return rest.trim().length > 0 ? rest : text;
-}
-
-function readExitCode(value: unknown): number | null {
-  const direct = asNumber(value);
-  if (direct !== null) {
-    return direct;
-  }
-  if (typeof value === 'string' && /^-?\d+$/.test(value.trim())) {
-    return Number.parseInt(value.trim(), 10);
-  }
-  return null;
-}
-
-function extractOutputText(value: unknown): string {
-  if (typeof value === 'string') {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    return value
-      .map((part) => extractOutputText(part))
-      .filter((text) => text.length > 0)
-      .join('\n');
-  }
-  if (isRecord(value)) {
-    if (typeof value['text'] === 'string') {
-      return value['text'];
-    }
-    if (typeof value['output'] === 'string') {
-      return value['output'];
-    }
-    return JSON.stringify(value);
-  }
-  return '';
-}
-
-function extractToolOutput(output: unknown): { readonly text: string; readonly exitCode: number | null } {
-  let rawText = '';
-  let exitCode: number | null = null;
-
-  if (typeof output === 'string') {
-    const trimmed = output.trim();
-    if (trimmed.startsWith('{')) {
-      try {
-        const parsed = JSON.parse(trimmed) as unknown;
-        if (isRecord(parsed) && typeof parsed['output'] === 'string') {
-          rawText = parsed['output'];
-          const metadata = isRecord(parsed['metadata']) ? parsed['metadata'] : null;
-          exitCode = readExitCode(metadata?.['exit_code'] ?? parsed['exit_code']);
-        } else {
-          rawText = output;
-        }
-      } catch {
-        rawText = output;
-      }
-    } else {
-      rawText = output;
-    }
-  } else if (isRecord(output)) {
-    rawText =
-      typeof output['output'] === 'string' ? output['output'] : JSON.stringify(output);
-    const metadata = isRecord(output['metadata']) ? output['metadata'] : null;
-    exitCode = readExitCode(metadata?.['exit_code'] ?? output['exit_code']);
-  } else if (Array.isArray(output)) {
-    rawText = extractOutputText(output);
-  }
-
-  const cleaned = stripCodexOutputHeader(rawText);
-  const redacted = redactSensitiveText(cleaned);
-  const limited =
-    redacted.length > MAX_CODEX_TOOL_OUTPUT_CHARS
-      ? `${redacted.slice(0, MAX_CODEX_TOOL_OUTPUT_CHARS)}\n... [truncated]`
-      : redacted;
-  return { text: limited, exitCode };
 }
 
 function handleToolOutputItem(
@@ -513,6 +319,7 @@ function buildUsageParseResult(
   outputTokens: number,
   cacheRead: number | null,
   model: string | undefined,
+  turnScope?: string | null,
 ): CodexLineParseResult {
   if (inputTokens === 0 && outputTokens === 0 && (cacheRead === null || cacheRead === 0)) {
     return { items: [] };
@@ -525,7 +332,8 @@ function buildUsageParseResult(
   };
   state.usage = usage;
 
-  const usageKey = `${inputTokens}:${outputTokens}:${cacheRead ?? ''}:${model ?? ''}`;
+  const scope = turnScope ?? state.currentTurnId ?? '';
+  const usageKey = `${scope}:${inputTokens}:${outputTokens}:${cacheRead ?? ''}:${model ?? ''}`;
   if (usageKey === state.lastUsageKey) {
     return { items: [] };
   }
@@ -595,6 +403,7 @@ function handleTokenUsageRecord(
     state.model = model;
   }
   const fields = readUsageFields(usageRaw);
+  const turnScope = asString(payload['turn_id']) ?? state.currentTurnId;
   return buildUsageParseResult(
     state,
     ts,
@@ -602,6 +411,7 @@ function handleTokenUsageRecord(
     fields.outputTokens,
     fields.cacheRead,
     model,
+    turnScope,
   );
 }
 
@@ -688,8 +498,13 @@ function handleEventMsg(
 ): CodexLineParseResult {
   const subType = asString(payload['type']) ?? '';
   switch (subType) {
-    case 'task_started':
+    case 'task_started': {
+      const turnId = asString(payload['turn_id']);
+      if (turnId) {
+        state.currentTurnId = turnId;
+      }
       return { items: [], signal: { type: 'work_started', ts } };
+    }
     case 'task_complete':
       return { items: [], signal: { type: 'work_finished', ts } };
     case 'turn_aborted':
@@ -850,84 +665,6 @@ export function mergeCodexItems(
   incoming: readonly TimelineItem[],
 ): TimelineItem[] {
   return mergeTimelineItems(existing, incoming);
-}
-
-export interface CodexApprovalPrompt {
-  readonly requestId: string;
-  readonly toolName: string;
-  readonly summary: string;
-  readonly detail: {
-    readonly reason: string;
-    readonly command: string;
-  };
-}
-
-function collectWrappedText(
-  lines: readonly string[],
-  startIdx: number,
-  stopPatterns: readonly RegExp[],
-): string {
-  const parts: string[] = [];
-  for (let i = startIdx; i < lines.length; i += 1) {
-    const line = (lines[i] ?? '').trim();
-    if (!line || stopPatterns.some((re) => re.test(line))) {
-      break;
-    }
-    parts.push(line);
-  }
-  return parts.join(' ').replace(/\s+/g, ' ').trim();
-}
-
-/**
- * Codex 0.178 sandbox escalation prompts live only in the TUI screen (they are
- * not written into the rollout JSONL). Detects them from `tmux capture-pane`
- * output so Matrix can surface `waiting_approval` and Approve/Deny controls.
- */
-export function detectCodexApprovalPrompt(screen: string): CodexApprovalPrompt | null {
-  const lines = screen.replace(/\r/g, '').split('\n').map((line) => line.trimEnd());
-  const promptIdx = lines.findIndex((line) =>
-    /would you like to run the following command\??/i.test(line),
-  );
-  if (promptIdx < 0) {
-    return null;
-  }
-
-  let reason = '';
-  const reasonIdx = lines.findIndex(
-    (line, idx) => idx > promptIdx && /^\s*Reason:\s*/i.test(line),
-  );
-  if (reasonIdx >= 0) {
-    const first = (lines[reasonIdx] ?? '').replace(/^\s*Reason:\s*/i, '').trim();
-    const continuation = collectWrappedText(lines, reasonIdx + 1, [
-      /^\$\s/,
-      /^[›>]?\s*\d+\.\s/,
-      /^(Environment|Reason|Would you|Press enter)/i,
-    ]);
-    reason = [first, continuation].filter(Boolean).join(' ').trim();
-  }
-
-  let command = '';
-  const dollarIdx = lines.findIndex((line, idx) => idx > promptIdx && /^\s*\$\s/.test(line));
-  if (dollarIdx >= 0) {
-    const first = (lines[dollarIdx] ?? '').replace(/^\s*\$\s*/, '').trim();
-    const continuation = collectWrappedText(lines, dollarIdx + 1, [
-      /^[›>]?\s*\d+\.\s/,
-      /^(Environment|Reason|Would you|Press enter)/i,
-    ]);
-    command = [first, continuation].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
-  }
-
-  if (!reason && !command) {
-    return null;
-  }
-  const summary = reason || `Codex requests to run: ${command.slice(0, 180)}`;
-  const requestId = `codex-approval-${hashText(`${reason}\n${command}`, 12)}`;
-  return {
-    requestId,
-    toolName: 'Sandbox Command',
-    summary,
-    detail: { reason, command },
-  };
 }
 
 export function extractCodexLastSnippet(

@@ -132,7 +132,14 @@ export function CreateSessionModal({
               <span className="text-slate-400">{t('create.targetNode')}</span>
               <select
                 value={nodeId}
-                onChange={(e) => setNodeId(e.target.value)}
+                onChange={(e) => {
+                  const nextNodeId = e.target.value;
+                  if (nextNodeId !== nodeId) {
+                    setNodeId(nextNodeId);
+                    setCwd('');
+                  }
+                }}
+                data-testid="create-session-node"
                 className="w-full rounded-lg border border-slate-700 bg-[#0b0e14] px-3 py-2 text-sm text-slate-100 outline-none focus:border-sky-500"
               >
                 {nodes.map((n) => (

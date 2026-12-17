@@ -9,7 +9,9 @@ const execFileAsync = promisify(execFile);
 
 const FIELD_SEP = '\x1f';
 const PASTE_THRESHOLD = 240;
-const SUBMIT_SETTLE_MS = 200;
+const PASTE_SUBMIT_SETTLE_MS = 200;
+const ASCII_SUBMIT_SETTLE_MS = 40;
+const NON_ASCII_PRINTABLE_RE = /[^\x20-\x7e]/;
 const PANE_READY_TIMEOUT_MS = 5_000;
 const PANE_READY_POLL_MS = 60;
 const PANE_READY_STABLE_MS = 120;
@@ -329,14 +331,19 @@ export class TmuxDriver {
 
   public async sendInput(target: string, text: string, submit = true): Promise<void> {
     const normalized = text.replace(/\r\n/g, '\n');
-    const usePaste = normalized.includes('\n') || normalized.length > PASTE_THRESHOLD;
+    // Use bracketed paste for multiline, long, or non-ASCII/CJK text so TUI
+    // prompts (e.g. Codex Ratatui) receive text atomically and don't drop Enter.
+    const usePaste =
+      normalized.includes('\n') ||
+      normalized.length > PASTE_THRESHOLD ||
+      NON_ASCII_PRINTABLE_RE.test(normalized);
 
     if (usePaste) {
       const bufName = `ahub_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       await this.runTmuxWithStdin(['load-buffer', '-b', bufName, '-'], normalized);
       await this.runTmux(['paste-buffer', '-p', '-d', '-b', bufName, '-t', target]);
       if (submit) {
-        await delay(SUBMIT_SETTLE_MS);
+        await delay(PASTE_SUBMIT_SETTLE_MS);
         await this.runTmux(['send-keys', '-t', target, 'Enter']);
       }
       return;
@@ -344,9 +351,7 @@ export class TmuxDriver {
 
     await this.runTmux(['send-keys', '-t', target, '-l', '--', normalized]);
     if (submit) {
-      // Codex TUI coalesces rapid key bursts (especially CJK/long text) as a paste;
-      // give it time to drain the text before pressing Enter or the submit is dropped.
-      await delay(SUBMIT_SETTLE_MS);
+      await delay(ASCII_SUBMIT_SETTLE_MS);
       await this.runTmux(['send-keys', '-t', target, 'Enter']);
     }
   }

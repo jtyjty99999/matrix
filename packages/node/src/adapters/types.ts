@@ -16,6 +16,7 @@ export interface AdapterPollResult {
   readonly newItems: readonly TimelineItem[];
   readonly statusSignals: readonly StatusSignal[];
   readonly lastSnippet?: string;
+  readonly capturedScreen?: string;
 }
 
 export interface AgentAdapter {

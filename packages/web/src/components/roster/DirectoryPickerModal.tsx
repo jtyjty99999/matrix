@@ -149,7 +149,7 @@ export function DirectoryPickerModal({
             <button
               type="submit"
               disabled={loading}
-              title={t('create.browseLoading')}
+              title={t('create.browseRefresh')}
               className="rounded-lg border border-slate-700 p-2 text-slate-300 hover:bg-slate-800 disabled:opacity-40"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />

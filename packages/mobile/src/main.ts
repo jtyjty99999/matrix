@@ -323,6 +323,8 @@ async function handleDeepLinkUrl(rawUrl: string): Promise<void> {
   );
 }
 
+const LAUNCH_URL_SESSION_KEY = 'matrix.mobile.consumedLaunchUrl';
+
 async function initDeepLinks(): Promise<void> {
   if (!isNative) {
     return;
@@ -330,7 +332,18 @@ async function initDeepLinks(): Promise<void> {
   try {
     const launch = await CapacitorApp.getLaunchUrl();
     if (launch?.url) {
-      await handleDeepLinkUrl(launch.url);
+      let alreadyConsumed = false;
+      try {
+        alreadyConsumed = window.sessionStorage.getItem(LAUNCH_URL_SESSION_KEY) === launch.url;
+        if (!alreadyConsumed) {
+          window.sessionStorage.setItem(LAUNCH_URL_SESSION_KEY, launch.url);
+        }
+      } catch {
+        // Proceed when sessionStorage is unavailable
+      }
+      if (!alreadyConsumed) {
+        await handleDeepLinkUrl(launch.url);
+      }
     }
     await CapacitorApp.addListener('appUrlOpen', (event) => {
       if (event.url) {

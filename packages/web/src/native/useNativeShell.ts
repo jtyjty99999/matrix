@@ -17,7 +17,8 @@ interface NativeShellOptions {
 /**
  * Wires native mobile shell behaviors into the Hub web app:
  *  - Android hardware back button -> closes modals / exits workspace / exits app
- *  - Native deep links (`matrix://pair?...`) -> navigate to paired Hub
+ *  - Warm-start native deep links (`matrix://pair?...`) -> navigate to paired Hub
+ *  - External link guard -> keeps Capacitor bridge from ever loading on third-party origins
  *  - Native status bar style synced with the selected Matrix theme
  */
 export function useNativeShell(options: NativeShellOptions): void {
@@ -64,6 +65,41 @@ export function useNativeShell(options: NativeShellOptions): void {
     return () => {
       disposed = true;
       dispose?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isNativeMobileApp()) {
+      return;
+    }
+    const handleExternalLinkClick = (event: MouseEvent): void => {
+      const target = event.target as HTMLElement | null;
+      const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
+      if (!anchor) {
+        return;
+      }
+      const rawHref = anchor.getAttribute('href');
+      if (!rawHref || rawHref.startsWith('#')) {
+        return;
+      }
+      let resolved: URL;
+      try {
+        resolved = new URL(anchor.href, window.location.href);
+      } catch {
+        return;
+      }
+      if (
+        (resolved.protocol === 'http:' || resolved.protocol === 'https:') &&
+        resolved.origin !== window.location.origin
+      ) {
+        event.preventDefault();
+        window.open(resolved.toString(), '_blank', 'noopener,noreferrer');
+      }
+    };
+
+    document.addEventListener('click', handleExternalLinkClick, true);
+    return () => {
+      document.removeEventListener('click', handleExternalLinkClick, true);
     };
   }, []);
 

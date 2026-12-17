@@ -165,6 +165,20 @@ export const FileContentSchema = z.object({
 });
 export type FileContent = z.infer<typeof FileContentSchema>;
 
+export const DirBrowseEntrySchema = z.object({
+  name: z.string(),
+  path: z.string(),
+});
+export type DirBrowseEntry = z.infer<typeof DirBrowseEntrySchema>;
+
+export const DirBrowseResultSchema = z.object({
+  path: z.string(),
+  parent: z.string().nullable(),
+  home: z.string(),
+  entries: z.array(DirBrowseEntrySchema),
+});
+export type DirBrowseResult = z.infer<typeof DirBrowseResultSchema>;
+
 export const GitFileChangeSchema = z.object({
   path: z.string(),
   oldPath: z.string().optional(),

@@ -3,6 +3,7 @@ import type {
   BatchRestoreInput,
   BrowserServerEvent,
   CreateSessionInput,
+  DirBrowseResult,
   DiscoveredPort,
   FileContent,
   FileEntry,
@@ -269,6 +270,18 @@ export class ApiClient {
 
   public async sendAction(sessionId: string, action: SessionAction): Promise<void> {
     await this.request('POST', `/api/sessions/${encodeURIComponent(sessionId)}/actions`, action);
+  }
+
+  public async listNodeDirectories(nodeId: string, dirPath?: string): Promise<DirBrowseResult> {
+    const params = new URLSearchParams();
+    if (dirPath && dirPath.trim()) {
+      params.set('path', dirPath.trim());
+    }
+    const qs = params.toString();
+    return this.request<DirBrowseResult>(
+      'GET',
+      `/api/nodes/${encodeURIComponent(nodeId)}/fs/dirs${qs ? `?${qs}` : ''}`,
+    );
   }
 
   public async getFileTree(sessionId: string, relPath = '.'): Promise<FileEntry[]> {

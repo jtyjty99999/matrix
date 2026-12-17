@@ -94,8 +94,8 @@ Open `http://127.0.0.1:7777` in your desktop or mobile browser.
 
 ### Launching a New Session
 1. Click **New** in the Employee Roster sidebar.
-2. Select the target **Machine (Node)** and **Agent Runtime** preset (`Claude Code`, `DeepSeek Harness (dsh)`, `Generic Shell / CLI`, or `Background Daemon`).
-3. Provide a `tmux` session name, optional display name, and absolute working directory (`cwd`) on that machine.
+2. Select the target **Machine (Node)** and **Agent Runtime** preset (`Claude Code`, `DeepSeek Harness (dsh)`, `OpenAI Codex CLI`, `Generic Shell / CLI`, or `Background Daemon`).
+3. Provide a `tmux` session name, optional display name, and working directory (`cwd`) on that machine: click **Browse…** next to the field to pick a folder on the target node (supports Home, parent directory, path jump, and lists non-hidden subdirectories only) instead of typing an absolute path manually. Before using the Codex preset, make sure Codex CLI is installed and authenticated on that machine (`npm install -g @openai/codex`; verify `codex --version` works in that machine's `tmux` `PATH`).
 4. *(Optional)* Check **Isolate in a new Git Worktree branch** and supply a branch name (e.g. `agent/feat-oauth`) + base ref (`HEAD`). Matrix runs `git worktree add -b <branch>` automatically so parallel agents never clobber each other's working trees.
 
 ### Adopting Existing `tmux` Sessions

@@ -45,6 +45,7 @@ import {
 } from './preview/forwarder.js';
 import { PtyManager, type PtyFactory } from './pty/manager.js';
 import { resolvePresetCommand, TmuxDriver, type DiscoveredPane } from './tmux/driver.js';
+import { listNodeDirectories } from './workspace/dir-browser.js';
 import { listWorkspaceTree, readWorkspaceFile } from './workspace/file-service.js';
 import { getGitDiff, getGitStatus } from './workspace/git-service.js';
 
@@ -403,6 +404,13 @@ export class NodeRuntime {
         const tracked = this.requireSession(sessionId);
         const items = this.getMergedTimeline(tracked, limit);
         return { items, hasMore: false };
+      }
+
+      case 'fs.dirs': {
+        const { path: requestedPath } = z
+          .object({ path: z.string().max(4096).optional() })
+          .parse(params ?? {});
+        return listNodeDirectories(requestedPath);
       }
 
       case 'files.tree': {

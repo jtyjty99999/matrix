@@ -386,6 +386,20 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRoutesDeps): vo
     return sendOk(reply, res);
   });
 
+  app.get('/api/nodes/:nodeId/fs/dirs', async (req, reply) => {
+    requireAuth(req, auth, false);
+    const { nodeId } = z.object({ nodeId: z.string().min(1) }).parse(req.params);
+    const { path: requestedPath } = z
+      .object({ path: z.string().max(4096).optional() })
+      .parse(req.query);
+    const conn = registry.getConnection(nodeId);
+    const result = await conn.callRpc(
+      'fs.dirs',
+      requestedPath ? { path: requestedPath } : {},
+    );
+    return sendOk(reply, result);
+  });
+
   // --- Workspace Files & Git ---
   app.get('/api/sessions/:id/files/tree', async (req, reply) => {
     requireAuth(req, auth, false);

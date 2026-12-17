@@ -2,6 +2,7 @@ export * from './tmux/driver.js';
 export * from './pty/manager.js';
 export * from './workspace/path-guard.js';
 export * from './workspace/file-service.js';
+export * from './workspace/dir-browser.js';
 export * from './workspace/git-service.js';
 export * from './adapters/proc-tree.js';
 export * from './adapters/types.js';

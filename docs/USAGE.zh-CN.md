@@ -94,8 +94,8 @@ node packages/cli/dist/index.js hub start --host 127.0.0.1 --port 7777
 
 ### 创建新会话
 1. 在左侧员工看板（Roster）点击 **New**。
-2. 选择目标 **机器（Node）** 与 **Agent 运行时预设**（`Claude Code`、`DeepSeek Harness (dsh)`、`Generic Shell / CLI` 或 `Background Daemon`）。
-3. 填写 `tmux` 会话名、可选显示名称，以及目标机器上的绝对工作目录（`cwd`）。
+2. 选择目标 **机器（Node）** 与 **Agent 运行时预设**（`Claude Code`、`DeepSeek Harness (dsh)`、`OpenAI Codex CLI`、`Generic Shell / CLI` 或 `Background Daemon`）。
+3. 填写 `tmux` 会话名、可选显示名称，以及目标机器上的工作目录（`cwd`）：可直接点击输入框右侧的 **「选择目录…」** 在目标机器上浏览目录（支持主目录、上级目录、路径输入跳转，只显示非隐藏子目录），无需手动输入绝对路径；也可继续手动粘贴路径。使用 Codex 预设前，请确保目标机器已安装并登录 Codex CLI（`npm install -g @openai/codex`，`codex --version` 可在该机器 `tmux` 的 `PATH` 中执行）。
 4. *（可选）* 勾选 **Isolate in a new Git Worktree branch** 并指定新分支名（例如 `agent/feat-oauth`）及基线引用（默认 `HEAD`）。Matrix 会自动执行 `git worktree add -b <branch>`，确保多个并发 Agent 互不污染工作区。
 
 ### 接管已有 `tmux` 会话

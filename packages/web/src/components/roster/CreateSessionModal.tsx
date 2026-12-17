@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { X } from 'lucide-react';
+import { FolderOpen, X } from 'lucide-react';
 import type { AgentKind, CreateSessionInput, NodeSummary } from '@agent-hub/shared';
 import { usePreferences } from '../../preferences/context.js';
 import type { TranslationKey } from '../../preferences/translations.js';
+import { DirectoryPickerModal } from './DirectoryPickerModal.js';
 
 export interface CreateSessionInitialValues {
   readonly nodeId?: string;
@@ -63,6 +64,7 @@ export function CreateSessionModal({
   const [baseRef, setBaseRef] = useState('HEAD');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showDirPicker, setShowDirPicker] = useState(false);
 
   const handleSelectKind = (kind: AgentKind): void => {
     setAgentKind(kind);
@@ -202,18 +204,29 @@ export function CreateSessionModal({
             </datalist>
           </label>
 
-          <label className="block space-y-1 text-xs">
+          <div className="block space-y-1 text-xs">
             <span className="text-slate-400">{t('create.cwd')}</span>
-            <input
-              type="text"
-              required
-              value={cwd}
-              onChange={(e) => setCwd(e.target.value)}
-              placeholder="/Users/you/projects/my-repo"
-              data-testid="create-session-cwd"
-              className="w-full rounded-lg border border-slate-700 bg-[#0b0e14] px-3 py-2 font-mono text-sm text-slate-100 outline-none focus:border-sky-500"
-            />
-          </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                required
+                value={cwd}
+                onChange={(e) => setCwd(e.target.value)}
+                placeholder="/Users/you/projects/my-repo"
+                data-testid="create-session-cwd"
+                className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-[#0b0e14] px-3 py-2 font-mono text-sm text-slate-100 outline-none focus:border-sky-500"
+              />
+              <button
+                type="button"
+                onClick={() => setShowDirPicker(true)}
+                data-testid="create-session-browse-cwd"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0d111a] px-3 py-2 text-xs font-medium text-sky-300 transition hover:border-sky-500/50"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                <span>{t('create.browseDirs')}</span>
+              </button>
+            </div>
+          </div>
 
           <label className="block space-y-1 text-xs">
             <span className="text-slate-400">{t('create.command')}</span>
@@ -278,6 +291,19 @@ export function CreateSessionModal({
           </div>
         </form>
       </div>
+
+      {showDirPicker && (
+        <DirectoryPickerModal
+          nodeId={nodeId}
+          nodeName={nodes.find((n) => n.id === nodeId)?.name}
+          initialPath={cwd}
+          onSelect={(selectedPath) => {
+            setCwd(selectedPath);
+            setShowDirPicker(false);
+          }}
+          onClose={() => setShowDirPicker(false)}
+        />
+      )}
     </div>
   );
 }

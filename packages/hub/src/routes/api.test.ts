@@ -110,6 +110,18 @@ describe('Hub REST API + embedded local Node full lifecycle', () => {
     const me = await fetch(`${baseUrl}/api/auth/me`, { headers: authHeaders() });
     expect(me.status).toBe(200);
 
+    // Node directory browser for Create Session cwd picker
+    const dirsUnauth = await fetch(`${baseUrl}/api/nodes/local/fs/dirs`);
+    expect(dirsUnauth.status).toBe(401);
+    const dirsRes = await fetch(`${baseUrl}/api/nodes/local/fs/dirs`, { headers: authHeaders() });
+    expect(dirsRes.status).toBe(200);
+    const dirsBody = (await dirsRes.json()) as {
+      data: { path: string; home: string; entries: Array<{ name: string; path: string }> };
+    };
+    expect(dirsBody.data.path).toBeTruthy();
+    expect(dirsBody.data.home).toBeTruthy();
+    expect(Array.isArray(dirsBody.data.entries)).toBe(true);
+
     // Connect /ws/events and send subscribe + ping
     const ticketRes = await fetch(`${baseUrl}/api/auth/ws-ticket`, {
       method: 'POST',

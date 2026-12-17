@@ -80,4 +80,23 @@ describe('ChatConsole', () => {
       expect(onSendInput).toHaveBeenCalledWith('Review comment on `auth.ts`: looks good!');
     });
   });
+
+  it('surfaces send failures instead of silently doing nothing', async () => {
+    const onSendInput = vi.fn().mockRejectedValue(new Error('Node mac-mini is offline'));
+    render(
+      <ChatConsole
+        session={baseSession}
+        items={timeline}
+        onSendInput={onSendInput}
+        onSendAction={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+    const input = screen.getByTestId('chat-input') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'Please continue' } });
+    fireEvent.click(screen.getByTestId('chat-send-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('chat-send-error').textContent).toBe('Node mac-mini is offline');
+    });
+    expect(input.value).toBe('Please continue');
+  });
 });

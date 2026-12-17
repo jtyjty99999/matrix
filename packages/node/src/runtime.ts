@@ -31,6 +31,7 @@ import { DshAdapter } from './adapters/dsh-adapter.js';
 import { GenericAdapter } from './adapters/generic-adapter.js';
 import { snapshotProcessTree, type ProcessInfo } from './adapters/proc-tree.js';
 import type { AdapterPollResult } from './adapters/types.js';
+import { resolveEffectiveAgentKind } from './adapters/types.js';
 import {
   LocalHookServer,
   type CodexHookCallbackPayload,
@@ -741,7 +742,10 @@ export class NodeRuntime {
         tracked.lastSnippet = pollRes.lastSnippet;
       }
 
-      const nextKind: AgentKind = pane.agentKindHint ?? pollRes.agentKind;
+      const nextKind: AgentKind = resolveEffectiveAgentKind(
+        pane.agentKindHint,
+        pollRes.agentKind,
+      );
 
       const nextSummary: SessionSummary = {
         ...tracked.summary,

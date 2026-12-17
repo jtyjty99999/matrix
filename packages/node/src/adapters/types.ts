@@ -28,3 +28,21 @@ export interface AgentAdapter {
   getTimeline(sessionId: string, limit?: number): readonly TimelineItem[];
   forget(sessionId: string): void;
 }
+
+/**
+ * Picks the effective agent kind for a tracked session. An explicit non-generic
+ * tmux hint (set by a Matrix preset) wins, but a `generic` preset session where
+ * the user manually launched claude/dsh/codex upgrades to the detected adapter.
+ */
+export function resolveEffectiveAgentKind(
+  hint: AgentKind | null,
+  detected: AgentKind,
+): AgentKind {
+  if (!hint) {
+    return detected;
+  }
+  if (hint === 'generic' && detected !== 'generic') {
+    return detected;
+  }
+  return hint;
+}

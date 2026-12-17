@@ -69,6 +69,7 @@ export function ChatConsole({
   const { t } = usePreferences();
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -89,10 +90,13 @@ export function ChatConsole({
     if (!trimmed || sending) {
       return;
     }
+    setSendError(null);
     setSending(true);
     try {
       await onSendInput(trimmed);
       setDraft('');
+    } catch (err: unknown) {
+      setSendError(err instanceof Error && err.message ? err.message : 'Failed to send message');
     } finally {
       setSending(false);
     }
@@ -271,6 +275,15 @@ export function ChatConsole({
         onSubmit={handleSubmit}
         className="border-t border-slate-800/80 bg-[#0d111a] px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3"
       >
+        {sendError && (
+          <div
+            role="alert"
+            data-testid="chat-send-error"
+            className="mb-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
+          >
+            {sendError}
+          </div>
+        )}
         <div className="flex items-end gap-2">
           <textarea
             rows={2}

@@ -16,6 +16,7 @@ import { DshAdapter, dshProjectDirName } from './dsh-adapter.js';
 import { GenericAdapter, stripAnsi } from './generic-adapter.js';
 import { locateLatestCodexRollout } from './codex-rollout.js';
 import { parsePsOutput, ProcessTree } from './proc-tree.js';
+import { resolveEffectiveAgentKind } from './types.js';
 
 type ZstdCompressFn = (input: Buffer) => Buffer;
 const zstdCompressSync = (zlib as unknown as { zstdCompressSync: ZstdCompressFn }).zstdCompressSync;
@@ -613,6 +614,172 @@ describe('CodexAdapter', () => {
     expect(poll2.newItems.map((i) => i.kind)).toEqual(['assistant_text']);
   });
 
+  it('parses codex-cli 0.178 rollout format with thread_settings_applied and token_usage_record', async () => {
+    const lines = [
+      JSON.stringify({
+        timestamp: '2026-12-17T09:51:12.322Z',
+        ordinal: 0,
+        type: 'session_meta',
+        payload: {
+          session_id: threadId,
+          id: threadId,
+          cwd: projectDir,
+          originator: 'codex-tui',
+          cli_version: '0.178.0',
+          source: 'vscode',
+          thread_source: 'user',
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T09:51:12.323Z',
+        type: 'event_msg',
+        payload: { type: 'task_started', turn_id: 'turn-1' },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T09:51:12.338Z',
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          id: 'msg_dev',
+          role: 'developer',
+          content: [{ type: 'input_text', text: 'You are Codex' }],
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T09:51:12.338Z',
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          id: 'msg_env',
+          role: 'user',
+          content: [{ type: 'input_text', text: '<environment_context>\n  <cwd>x</cwd>\n</environment_context>' }],
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T09:51:12.339Z',
+        type: 'turn_context',
+        payload: { turn_id: 'turn-1', cwd: projectDir, approval_policy: 'on-request' },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T09:51:12.339Z',
+        type: 'event_msg',
+        payload: {
+          type: 'thread_settings_applied',
+          thread_settings: {
+            model: 'gpt-6.3-astra',
+            approval_policy: 'on-request',
+          },
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T09:51:12.341Z',
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          id: 'msg_user',
+          role: 'user',
+          content: [{ type: 'input_text', text: '测试一下连通性' }],
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T09:51:12.341Z',
+        type: 'event_msg',
+        payload: {
+          type: 'item_completed',
+          item: {
+            type: 'UserMessage',
+            id: 'item_u',
+            content: [{ type: 'text', text: '测试一下连通性' }],
+          },
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T09:52:52.241Z',
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          status: 'completed',
+          id: 'msg_asst',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: '连通正常，消息已收到，可以正常对话。' }],
+          phase: 'final_answer',
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T09:52:52.239Z',
+        type: 'event_msg',
+        payload: {
+          type: 'item_completed',
+          item: {
+            type: 'AgentMessage',
+            id: 'msg_asst',
+            content: [{ type: 'Text', text: '连通正常，消息已收到，可以正常对话。' }],
+            phase: 'final_answer',
+          },
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T09:52:52.252Z',
+        type: 'token_usage_record',
+        payload: {
+          thread_id: threadId,
+          model: 'gpt-6.3-astra',
+          usage: {
+            input_tokens: 14489,
+            cached_input_tokens: 11392,
+            output_tokens: 16,
+            reasoning_output_tokens: 0,
+          },
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T09:52:52.253Z',
+        type: 'event_msg',
+        payload: {
+          type: 'token_count',
+          info: {
+            last_token_usage: {
+              input_tokens: 14489,
+              cached_input_tokens: 11392,
+              output_tokens: 16,
+              reasoning_output_tokens: 0,
+            },
+          },
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T09:52:52.260Z',
+        type: 'event_msg',
+        payload: { type: 'task_complete' },
+      }),
+    ];
+    fs.writeFileSync(rolloutPath, `${lines.join('\n')}\n`);
+    const adapter = new CodexAdapter({ codexHome: tmpDir });
+    const pane = makePane({ cwd: projectDir, agentKindHint: 'codex' });
+    const poll = await adapter.poll('sess-0178', pane, [
+      { pid: 600, ppid: 1000, comm: 'codex', args: 'codex' },
+    ]);
+    expect(poll.externalSessionId).toBe(threadId);
+    expect(poll.title).toBe('测试一下连通性');
+    expect(poll.newItems.map((i) => i.kind)).toEqual([
+      'user_message',
+      'assistant_text',
+      'usage_summary',
+    ]);
+    const assistant = poll.newItems[1];
+    if (assistant?.kind === 'assistant_text') {
+      expect(assistant.text).toContain('连通正常');
+    }
+    expect(poll.usage).toEqual({
+      inputTokens: 14489,
+      outputTokens: 16,
+      cacheReadTokens: 11392,
+      model: 'gpt-6.3-astra',
+    });
+    expect(poll.permissionMode).toBe('approval=on-request');
+    expect(poll.statusSignals.some((s) => s.type === 'work_finished')).toBe(true);
+  });
+
   it('detects Codex processes and formats policy metadata', () => {
     expect(isCodexProcess({ pid: 1, ppid: 0, comm: 'codex', args: 'codex' })).toBe(true);
     expect(
@@ -621,6 +788,14 @@ describe('CodexAdapter', () => {
     expect(isCodexProcess({ pid: 3, ppid: 0, comm: 'zsh', args: 'zsh' })).toBe(false);
     expect(formatCodexPolicy('never', null)).toBe('approval=never');
     expect(formatCodexPolicy(null, null)).toBeUndefined();
+  });
+
+  it('upgrades a generic tmux hint when a real agent process is detected', () => {
+    expect(resolveEffectiveAgentKind('generic', 'codex')).toBe('codex');
+    expect(resolveEffectiveAgentKind('generic', 'claude')).toBe('claude');
+    expect(resolveEffectiveAgentKind(null, 'codex')).toBe('codex');
+    expect(resolveEffectiveAgentKind('claude', 'codex')).toBe('claude');
+    expect(resolveEffectiveAgentKind('codex', 'generic')).toBe('codex');
   });
 });
 

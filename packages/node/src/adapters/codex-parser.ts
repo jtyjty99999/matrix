@@ -476,25 +476,17 @@ function handleResponseItem(
   }
 }
 
-function handleTokenCount(
-  payload: Record<string, unknown>,
-  ts: number,
+function buildUsageParseResult(
   state: CodexTailState,
+  ts: number,
+  inputTokens: number,
+  outputTokens: number,
+  cacheRead: number | null,
+  model: string | undefined,
 ): CodexLineParseResult {
-  const info = isRecord(payload['info']) ? payload['info'] : null;
-  const usageRaw =
-    info && isRecord(info['last_token_usage']) ? info['last_token_usage'] : null;
-  if (!usageRaw) {
-    return { items: [] };
-  }
-  const inputTokens = asNumber(usageRaw['input_tokens']) ?? 0;
-  const outputTokens = asNumber(usageRaw['output_tokens']) ?? 0;
-  const cacheRead =
-    asNumber(usageRaw['cached_input_tokens']) ?? asNumber(usageRaw['cache_read_input_tokens']);
   if (inputTokens === 0 && outputTokens === 0 && (cacheRead === null || cacheRead === 0)) {
     return { items: [] };
   }
-  const model = state.model ?? undefined;
   const usage: TokenUsage = {
     inputTokens,
     outputTokens,
@@ -521,6 +513,66 @@ function handleTokenCount(
       },
     ],
   };
+}
+
+function readUsageFields(usageRaw: Record<string, unknown>): {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheRead: number | null;
+} {
+  return {
+    inputTokens: asNumber(usageRaw['input_tokens']) ?? 0,
+    outputTokens: asNumber(usageRaw['output_tokens']) ?? 0,
+    cacheRead:
+      asNumber(usageRaw['cached_input_tokens']) ??
+      asNumber(usageRaw['cache_read_input_tokens']),
+  };
+}
+
+function handleTokenCount(
+  payload: Record<string, unknown>,
+  ts: number,
+  state: CodexTailState,
+): CodexLineParseResult {
+  const info = isRecord(payload['info']) ? payload['info'] : null;
+  const usageRaw =
+    info && isRecord(info['last_token_usage']) ? info['last_token_usage'] : null;
+  if (!usageRaw) {
+    return { items: [] };
+  }
+  const fields = readUsageFields(usageRaw);
+  return buildUsageParseResult(
+    state,
+    ts,
+    fields.inputTokens,
+    fields.outputTokens,
+    fields.cacheRead,
+    state.model ?? undefined,
+  );
+}
+
+function handleTokenUsageRecord(
+  payload: Record<string, unknown>,
+  ts: number,
+  state: CodexTailState,
+): CodexLineParseResult {
+  const usageRaw = isRecord(payload['usage']) ? payload['usage'] : null;
+  if (!usageRaw) {
+    return { items: [] };
+  }
+  const model = asString(payload['model']) ?? state.model ?? undefined;
+  if (model && !state.model) {
+    state.model = model;
+  }
+  const fields = readUsageFields(usageRaw);
+  return buildUsageParseResult(
+    state,
+    ts,
+    fields.inputTokens,
+    fields.outputTokens,
+    fields.cacheRead,
+    model,
+  );
 }
 
 function handleExecCommandEnd(
@@ -625,6 +677,21 @@ function handleEventMsg(
       };
     case 'token_count':
       return handleTokenCount(payload, ts, state);
+    case 'thread_settings_applied': {
+      const settings = isRecord(payload['thread_settings']) ? payload['thread_settings'] : null;
+      if (!settings) {
+        return { items: [] };
+      }
+      const model = asString(settings['model']);
+      if (model) {
+        state.model = model;
+      }
+      const approvalPolicy = stringifyPolicy(settings['approval_policy']);
+      if (approvalPolicy !== null) {
+        state.approvalPolicy = approvalPolicy;
+      }
+      return { items: [] };
+    }
     case 'agent_reasoning': {
       const text = asString(payload['text']) ?? asString(payload['message']);
       if (!text || text.trim().length === 0) {
@@ -722,6 +789,8 @@ export function parseCodexRolloutLine(
       return handleResponseItem(payload, ts, line, state);
     case 'event_msg':
       return handleEventMsg(payload, ts, line, state);
+    case 'token_usage_record':
+      return handleTokenUsageRecord(payload, ts, state);
     case 'error':
       return handleErrorRecord(payload, ts, line);
     default:

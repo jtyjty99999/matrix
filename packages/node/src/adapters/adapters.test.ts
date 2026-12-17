@@ -11,7 +11,12 @@ import {
   type ShellHookCallbackPayload,
 } from '../hooks/hook-server.js';
 import { ClaudeAdapter, encodeClaudeProjectDir } from './claude-adapter.js';
-import { CodexAdapter, formatCodexPolicy, isCodexProcess } from './codex-adapter.js';
+import {
+  CodexAdapter,
+  extractCodexResumeThreadId,
+  formatCodexPolicy,
+  isCodexProcess,
+} from './codex-adapter.js';
 import { DshAdapter, dshProjectDirName } from './dsh-adapter.js';
 import { GenericAdapter, stripAnsi } from './generic-adapter.js';
 import { locateLatestCodexRollout } from './codex-rollout.js';
@@ -778,6 +783,205 @@ describe('CodexAdapter', () => {
     });
     expect(poll.permissionMode).toBe('approval=on-request');
     expect(poll.statusSignals.some((s) => s.type === 'work_finished')).toBe(true);
+  });
+
+  it('ignores stale rollouts predating the tmux window and binds the pane own new rollout', async () => {
+    const oldThreadId = '0196a1b2-c3d4-7e5f-8a9b-000000000099';
+    const oldRolloutPath = path.join(
+      path.dirname(rolloutPath),
+      `rollout-2026-12-17T09-00-00-${oldThreadId}.jsonl`,
+    );
+    fs.writeFileSync(
+      oldRolloutPath,
+      `${[
+        JSON.stringify({
+          timestamp: '2026-12-17T09:00:00.000Z',
+          type: 'session_meta',
+          payload: { id: oldThreadId, cwd: projectDir },
+        }),
+        JSON.stringify({
+          timestamp: '2026-12-17T09:00:01.000Z',
+          type: 'response_item',
+          payload: {
+            type: 'message',
+            role: 'user',
+            content: [{ type: 'input_text', text: 'stale question' }],
+          },
+        }),
+      ].join('\n')}\n`,
+    );
+    const oldTime = new Date(Date.now() - 60_000);
+    fs.utimesSync(oldRolloutPath, oldTime, oldTime);
+
+    const adapter = new CodexAdapter({ codexHome: tmpDir });
+    const windowCreatedAtMs = Date.now();
+    const pane = makePane({ cwd: projectDir, agentKindHint: 'codex', windowCreatedAtMs });
+    const procs = [{ pid: 500, ppid: 1000, comm: 'codex', args: 'codex' }];
+
+    const pollStale = await adapter.poll('sess-new', pane, procs);
+    expect(pollStale.externalSessionId).toBeNull();
+    expect(pollStale.newItems).toHaveLength(0);
+
+    fs.writeFileSync(
+      rolloutPath,
+      `${[
+        sessionMetaLine(),
+        JSON.stringify({
+          timestamp: new Date().toISOString(),
+          type: 'response_item',
+          payload: {
+            type: 'message',
+            role: 'user',
+            content: [{ type: 'input_text', text: 'fresh prompt' }],
+          },
+        }),
+        JSON.stringify({
+          timestamp: new Date().toISOString(),
+          type: 'response_item',
+          payload: {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'fresh reply' }],
+          },
+        }),
+      ].join('\n')}\n`,
+    );
+
+    const pollFresh = await adapter.poll('sess-new', pane, procs);
+    expect(pollFresh.externalSessionId).toBe(threadId);
+    expect(pollFresh.title).toBe('fresh prompt');
+    expect(pollFresh.newItems.map((i) => i.kind)).toEqual(['user_message', 'assistant_text']);
+  });
+
+  it('keeps separate rollouts for concurrent sessions in the same cwd', async () => {
+    const adapter = new CodexAdapter({ codexHome: tmpDir });
+    const createdAt = Date.now();
+    const paneA = makePane({ cwd: projectDir, agentKindHint: 'codex', windowCreatedAtMs: createdAt });
+    const paneB = makePane({ cwd: projectDir, agentKindHint: 'codex', windowCreatedAtMs: createdAt });
+    const procsA = [{ pid: 501, ppid: 1000, comm: 'codex', args: 'codex' }];
+    const procsB = [{ pid: 502, ppid: 1000, comm: 'codex', args: 'codex' }];
+
+    fs.writeFileSync(
+      rolloutPath,
+      `${sessionMetaLine()}\n${JSON.stringify({
+        timestamp: new Date().toISOString(),
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'from A' }],
+        },
+      })}\n`,
+    );
+    const pollA1 = await adapter.poll('sess-a', paneA, procsA);
+    expect(pollA1.title).toBe('from A');
+
+    const threadB = '0196a1b2-c3d4-7e5f-8a9b-0000000000bb';
+    const pathB = path.join(
+      path.dirname(rolloutPath),
+      `rollout-2026-12-17T00-00-01-${threadB}.jsonl`,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    fs.writeFileSync(
+      pathB,
+      `${sessionMetaLine({ id: threadB })}\n${JSON.stringify({
+        timestamp: new Date().toISOString(),
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'from B' }],
+        },
+      })}\n`,
+    );
+    const pollB1 = await adapter.poll('sess-b', paneB, procsB);
+    expect(pollB1.externalSessionId).toBe(threadB);
+    expect(pollB1.title).toBe('from B');
+
+    const pollA2 = await adapter.poll('sess-a', paneA, procsA);
+    expect(pollA2.externalSessionId).toBe(threadId);
+    expect(pollA2.newItems).toHaveLength(0);
+  });
+
+  it('rebinds to a new rollout after the codex process restarts in the same pane', async () => {
+    fs.writeFileSync(
+      rolloutPath,
+      `${sessionMetaLine()}\n${JSON.stringify({
+        timestamp: new Date().toISOString(),
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'first thread' }],
+        },
+      })}\n`,
+    );
+    const adapter = new CodexAdapter({ codexHome: tmpDir });
+    const pane = makePane({ cwd: projectDir, agentKindHint: 'codex', windowCreatedAtMs: Date.now() });
+    const firstProcs = [{ pid: 700, ppid: 1000, comm: 'codex', args: 'codex' }];
+    const poll1 = await adapter.poll('sess-restart', pane, firstProcs);
+    expect(poll1.externalSessionId).toBe(threadId);
+
+    const nextThreadId = '0196a1b2-c3d4-7e5f-8a9b-0000000000cc';
+    const nextPath = path.join(
+      path.dirname(rolloutPath),
+      `rollout-2026-12-17T00-00-02-${nextThreadId}.jsonl`,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    fs.writeFileSync(
+      nextPath,
+      `${sessionMetaLine({ id: nextThreadId })}\n${JSON.stringify({
+        timestamp: new Date().toISOString(),
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: 'restarted reply' }],
+        },
+      })}\n`,
+    );
+
+    const pollSameProcess = await adapter.poll('sess-restart', pane, firstProcs);
+    expect(pollSameProcess.externalSessionId).toBe(threadId);
+    expect(pollSameProcess.newItems).toHaveLength(0);
+
+    const restartedProcs = [{ pid: 701, ppid: 1000, comm: 'codex', args: 'codex' }];
+    const pollRestarted = await adapter.poll('sess-restart', pane, restartedProcs);
+    expect(pollRestarted.externalSessionId).toBe(nextThreadId);
+    expect(pollRestarted.newItems.map((i) => i.kind)).toEqual(['assistant_text']);
+  });
+
+  it('binds an explicitly resumed codex thread even when its rollout predates the window', async () => {
+    fs.writeFileSync(
+      rolloutPath,
+      `${sessionMetaLine()}\n${JSON.stringify({
+        timestamp: new Date().toISOString(),
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'resumed prompt' }],
+        },
+      })}\n`,
+    );
+    const oldTime = new Date(Date.now() - 60_000);
+    fs.utimesSync(rolloutPath, oldTime, oldTime);
+
+    const resumeProcs = [
+      {
+        pid: 800,
+        ppid: 1000,
+        comm: 'codex',
+        args: `codex resume '${threadId}' --model gpt-5.1-codex`,
+      },
+    ];
+    expect(extractCodexResumeThreadId(resumeProcs)).toBe(threadId);
+
+    const adapter = new CodexAdapter({ codexHome: tmpDir });
+    const pane = makePane({ cwd: projectDir, agentKindHint: 'codex', windowCreatedAtMs: Date.now() });
+    const poll = await adapter.poll('sess-resume', pane, resumeProcs);
+    expect(poll.externalSessionId).toBe(threadId);
+    expect(poll.newItems.map((i) => i.kind)).toEqual(['user_message']);
   });
 
   it('detects Codex processes and formats policy metadata', () => {

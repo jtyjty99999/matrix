@@ -26,6 +26,10 @@ export interface CodexAdapterOptions {
   readonly codexHome?: string;
 }
 
+const ROLLOUT_MTIME_SLACK_MS = 1_000;
+const CODEX_RESUME_THREAD_RE =
+  /\bresume\b\s+['"]?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})['"]?/i;
+
 export class CodexAdapter implements AgentAdapter {
   public readonly kind = 'codex' as const;
   private readonly codexHome: string;
@@ -56,7 +60,7 @@ export class CodexAdapter implements AgentAdapter {
     }
 
     const state = this.getOrCreateState(sessionId);
-    this.syncRolloutBinding(sessionId, state, pane.cwd);
+    this.syncRolloutBinding(sessionId, state, pane, descendants);
 
     const newItems: TimelineItem[] = [];
     const signals: StatusSignal[] = [];
@@ -105,31 +109,70 @@ export class CodexAdapter implements AgentAdapter {
     this.states.delete(sessionId);
   }
 
-  private syncRolloutBinding(sessionId: string, state: CodexTailState, cwd: string): void {
+  private syncRolloutBinding(
+    sessionId: string,
+    state: CodexTailState,
+    pane: DiscoveredPane,
+    descendants: readonly ProcessInfo[],
+  ): void {
+    this.trackCodexProcesses(state, descendants);
+
+    if (state.rolloutPath && fs.existsSync(state.rolloutPath)) {
+      const compressedPath = resolveCompressedReplacement(state.rolloutPath);
+      if (compressedPath) {
+        resetCodexTailState(state, compressedPath, state.externalSessionId);
+      }
+      return;
+    }
+
     const claimedPaths = new Set<string>();
     for (const [id, other] of this.states) {
       if (id !== sessionId && other.rolloutPath) {
         claimedPaths.add(other.rolloutPath);
       }
     }
-    const located = locateLatestCodexRollout(this.codexHome, cwd, {
+
+    const resumeThreadId = extractCodexResumeThreadId(descendants);
+    const preferredSessionId = resumeThreadId ?? state.externalSessionId;
+    const windowFloorMs =
+      pane.windowCreatedAtMs && pane.windowCreatedAtMs > 0
+        ? Math.max(0, pane.windowCreatedAtMs - ROLLOUT_MTIME_SLACK_MS)
+        : 0;
+    const minMtimeMs = preferredSessionId
+      ? 0
+      : Math.max(windowFloorMs, state.minRolloutMtimeMs);
+
+    const located = locateLatestCodexRollout(this.codexHome, pane.cwd, {
       excludePaths: claimedPaths,
-      preferredSessionId: state.externalSessionId,
+      preferredSessionId,
+      minMtimeMs,
     });
     if (!located) {
       return;
     }
-    const currentExists = Boolean(state.rolloutPath && fs.existsSync(state.rolloutPath));
-    const sameThreadCompressed =
-      Boolean(state.externalSessionId) && located.sessionId === state.externalSessionId;
-    const shouldBind =
-      located.filePath !== state.rolloutPath &&
-      (!state.rolloutPath || !currentExists || sameThreadCompressed);
-    if (shouldBind) {
-      resetCodexTailState(state, located.filePath, located.sessionId || null);
-    }
+    resetCodexTailState(state, located.filePath, located.sessionId || null);
     if (!state.cliVersion && located.cliVersion) {
       state.cliVersion = located.cliVersion;
+    }
+  }
+
+  private trackCodexProcesses(
+    state: CodexTailState,
+    descendants: readonly ProcessInfo[],
+  ): void {
+    const currentPids = [
+      ...new Set(descendants.filter(isCodexProcess).map((proc) => proc.pid)),
+    ].sort((a, b) => a - b);
+    if (currentPids.length === 0) {
+      return;
+    }
+    const processRestarted =
+      state.codexPids.length > 0 &&
+      !currentPids.some((pid) => state.codexPids.includes(pid));
+    state.codexPids = currentPids;
+    if (processRestarted) {
+      resetCodexTailState(state, null, null);
+      state.minRolloutMtimeMs = Math.max(0, Date.now() - ROLLOUT_MTIME_SLACK_MS);
     }
   }
 
@@ -140,6 +183,38 @@ export class CodexAdapter implements AgentAdapter {
       this.states.set(sessionId, state);
     }
     return state;
+  }
+}
+
+export function extractCodexResumeThreadId(
+  descendants: readonly ProcessInfo[],
+): string | null {
+  for (const proc of descendants) {
+    if (!isCodexProcess(proc)) {
+      continue;
+    }
+    const match = CODEX_RESUME_THREAD_RE.exec(proc.args ?? '');
+    if (match?.[1]) {
+      return match[1].toLowerCase();
+    }
+  }
+  return null;
+}
+
+function resolveCompressedReplacement(rolloutPath: string): string | null {
+  if (rolloutPath.endsWith('.zst')) {
+    return null;
+  }
+  const compressedPath = `${rolloutPath}.zst`;
+  try {
+    if (!fs.existsSync(compressedPath)) {
+      return null;
+    }
+    const plainStat = fs.statSync(rolloutPath);
+    const compressedStat = fs.statSync(compressedPath);
+    return compressedStat.mtimeMs > plainStat.mtimeMs ? compressedPath : null;
+  } catch {
+    return null;
   }
 }
 

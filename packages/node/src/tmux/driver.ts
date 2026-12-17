@@ -9,6 +9,9 @@ const execFileAsync = promisify(execFile);
 
 const FIELD_SEP = '\x1f';
 const PASTE_THRESHOLD = 240;
+const PANE_READY_TIMEOUT_MS = 5_000;
+const PANE_READY_POLL_MS = 60;
+const PANE_READY_STABLE_MS = 120;
 
 const LIST_PANES_FORMAT = [
   '#{session_id}',
@@ -29,6 +32,7 @@ const LIST_PANES_FORMAT = [
   '#{window_active}',
   '#{pane_title}',
   '#{@agent_hub_record_id}',
+  '#{@agent_hub_created_at}',
 ].join(FIELD_SEP);
 
 export interface DiscoveredPane {
@@ -50,6 +54,7 @@ export interface DiscoveredPane {
   readonly windowActive: boolean;
   readonly paneTitle: string;
   readonly recordIdHint: string | null;
+  readonly windowCreatedAtMs?: number | null;
 }
 
 export interface CreatedTmuxWindow {
@@ -220,6 +225,13 @@ export class TmuxDriver {
     await this.runTmux(['set-window-option', '-t', windowId, 'aggressive-resize', 'on']);
     await this.runTmux(['set-window-option', '-t', windowId, '@agent_hub_managed', '1']);
     await this.runTmux(['set-window-option', '-t', windowId, '@agent_hub_kind', input.agentKind]);
+    await this.runTmux([
+      'set-window-option',
+      '-t',
+      windowId,
+      '@agent_hub_created_at',
+      String(Date.now()),
+    ]);
     if (options.hubSessionId) {
       await this.runTmux(['set-window-option', '-t', windowId, '@agent_hub_id', options.hubSessionId]);
     }
@@ -236,6 +248,9 @@ export class TmuxDriver {
 
     const launchCmd = options.shellOnly ? null : resolvePresetCommand(input.agentKind, input.command);
     if (launchCmd) {
+      // Wait for the fresh shell's prompt to settle before typing, otherwise slow
+      // rc files (nvm/oh-my-zsh) can wipe the launch command before it executes.
+      await this.waitForPaneReady(paneId);
       await this.sendInput(paneId, launchCmd, true);
     }
 
@@ -260,6 +275,29 @@ export class TmuxDriver {
     }
     if (managed && !isWindowTarget) {
       await this.runTmux(['set-option', '-t', target, 'window-size', 'latest']);
+    }
+  }
+
+  private async waitForPaneReady(paneId: string): Promise<void> {
+    const deadline = Date.now() + PANE_READY_TIMEOUT_MS;
+    let lastOutput: string | null = null;
+    let stableSince = 0;
+    while (Date.now() < deadline) {
+      let output = '';
+      try {
+        output = (await this.capturePane(paneId, 5)).trim();
+      } catch {
+        // Pane may still be initializing; keep polling until timeout.
+      }
+      if (output.length > 0 && output === lastOutput) {
+        if (Date.now() - stableSince >= PANE_READY_STABLE_MS) {
+          return;
+        }
+      } else {
+        lastOutput = output;
+        stableSince = Date.now();
+      }
+      await delay(PANE_READY_POLL_MS);
     }
   }
 
@@ -336,7 +374,11 @@ export function parseListPanesOutput(stdout: string): DiscoveredPane[] {
     }
     const kindHint = parts[10];
     const validKind: AgentKind | null =
-      kindHint === 'claude' || kindHint === 'dsh' || kindHint === 'generic' || kindHint === 'daemon'
+      kindHint === 'claude' ||
+      kindHint === 'dsh' ||
+      kindHint === 'codex' ||
+      kindHint === 'generic' ||
+      kindHint === 'daemon'
         ? kindHint
         : null;
 
@@ -359,6 +401,7 @@ export function parseListPanesOutput(stdout: string): DiscoveredPane[] {
       windowActive: parts[15] !== undefined ? parts[15] === '1' : parts[7] === '1',
       paneTitle: parts[16] ?? '',
       recordIdHint: parts[17] ? parts[17] : null,
+      windowCreatedAtMs: parts[18] ? Number.parseInt(parts[18], 10) || null : null,
     });
   }
   return panes;

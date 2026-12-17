@@ -33,6 +33,7 @@ export interface LocateCodexRolloutOptions {
   readonly excludePaths?: ReadonlySet<string>;
   readonly preferredSessionId?: string | null;
   readonly includeArchived?: boolean;
+  readonly minMtimeMs?: number;
 }
 
 export function resolveCodexHome(explicit?: string): string {
@@ -258,6 +259,9 @@ export function locateLatestCodexRollout(
     };
     if (options.preferredSessionId && located.sessionId === options.preferredSessionId) {
       return located;
+    }
+    if (options.minMtimeMs !== undefined && located.mtimeMs < options.minMtimeMs) {
+      continue;
     }
     if (!fallback) {
       fallback = located;

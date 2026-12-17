@@ -28,6 +28,18 @@ describe('TmuxDriver unit parsing', () => {
     });
   });
 
+  it('parses codex kind hint and @agent_hub_created_at from list-panes output', () => {
+    const raw =
+      '$0\x1fwork\x1f1700000000\x1f%0\x1f1001\x1f/tmp/a\x1fcodex\x1f1\x1f0\x1f1\x1fcodex\x1fsess_codex\x1f@0\x1f0\x1fcodex\x1f1\x1fCodex\x1frec_123\x1f1797506724672\n';
+    const panes = parseListPanesOutput(raw);
+    expect(panes).toHaveLength(1);
+    expect(panes[0]).toMatchObject({
+      agentKindHint: 'codex',
+      hubSessionIdHint: 'sess_codex',
+      windowCreatedAtMs: 1797506724672,
+    });
+  });
+
   it('parses window fields and @agent_hub_record_id from extended list-panes output', () => {
     const raw =
       '$0\x1fwork\x1f1700000000\x1f%0\x1f1001\x1f/tmp/a\x1fnode\x1f1\x1f0\x1f1\x1fclaude\x1fsess_a\x1f@0\x1f0\x1fapi\x1f1\x1fAPI Server\x1frec_111\n' +
@@ -220,6 +232,29 @@ describe('TmuxDriver + PtyManager real tmux integration (isolated socket)', () =
     const remaining = await driver.listPanes();
     expect(remaining).toHaveLength(1);
     expect(remaining[0]?.windowId).toBe(w1.windowId);
+  });
+
+  it('records codex hints, window creation time, and waits for a ready shell before launching', async () => {
+    const markerFile = path.join(tmpDir, 'launched.txt');
+    const created = await driver.createOrAttachWindow(
+      {
+        name: 'codex-launch',
+        cwd: tmpDir,
+        agentKind: 'codex',
+        command: `echo launched > "${markerFile}"`,
+        attachExistingSession: true,
+      },
+      { hubSessionId: 'sess-codex-launch' },
+    );
+
+    await waitFor(
+      () => fs.existsSync(markerFile) && fs.readFileSync(markerFile, 'utf8').trim() === 'launched',
+      4000,
+    );
+    const panes = await driver.listPanes();
+    const pane = panes.find((p) => p.windowId === created.windowId);
+    expect(pane?.agentKindHint).toBe('codex');
+    expect(pane?.windowCreatedAtMs).toEqual(expect.any(Number));
   });
 });
 

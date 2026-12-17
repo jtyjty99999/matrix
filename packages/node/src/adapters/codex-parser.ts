@@ -35,6 +35,8 @@ export interface CodexTailState {
   items: TimelineItem[];
   toolCallByCallId: Map<string, ToolCallItem>;
   approvalByRequestId: Map<string, ApprovalItem>;
+  codexPids: number[];
+  minRolloutMtimeMs: number;
 }
 
 export interface CodexLineParseResult {
@@ -63,6 +65,8 @@ export function createInitialCodexTailState(): CodexTailState {
     items: [],
     toolCallByCallId: new Map(),
     approvalByRequestId: new Map(),
+    codexPids: [],
+    minRolloutMtimeMs: 0,
   };
 }
 
@@ -72,11 +76,11 @@ export function createInitialCodexTailState(): CodexTailState {
  */
 export function resetCodexTailState(
   state: CodexTailState,
-  rolloutPath: string,
+  rolloutPath: string | null,
   sessionId?: string | null,
 ): void {
   state.rolloutPath = rolloutPath;
-  state.isZstd = rolloutPath.endsWith('.zst');
+  state.isZstd = Boolean(rolloutPath && rolloutPath.endsWith('.zst'));
   state.externalSessionId = sessionId ?? null;
   state.inode = 0;
   state.byteOffset = 0;

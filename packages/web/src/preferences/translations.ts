@@ -310,6 +310,13 @@ export const TRANSLATIONS = {
     'mobile.securityNote':
       'Quick-login QR uses a single-use 120s token in the URL hash (#) and is never written to server logs.',
     'mobile.loginFailed': 'Mobile QR login link has expired or was already used. Please sign in manually.',
+    'mobile.appHint':
+      'Also works in the Matrix Mobile App: scan this QR for one-tap login and save this Hub for quick reconnect.',
+    'native.scanConnect': 'Scan QR to Connect Hub',
+    'native.switchHub': 'Scan QR to switch Hub',
+    'native.scanning': 'Opening camera…',
+    'native.scanFailed': 'Camera scan failed — please try again',
+    'native.invalidQr': 'Unrecognized Matrix pairing QR code',
   },
   zh: {
     'app.loading': '正在加载 Matrix 控制台…',
@@ -556,6 +563,13 @@ export const TRANSLATIONS = {
     'mobile.securityNote':
       '免密登录码仅限单次使用且 120 秒后自动失效，通过 URL Hash (#) 传递，不会落入服务端访问日志。',
     'mobile.loginFailed': '手机扫码登录链接已过期或已被使用，请重新扫码或输入账号密码登录。',
+    'mobile.appHint':
+      '也支持在 Matrix Mobile App 内直接扫描此二维码：免密一键登录，并自动保存该 Hub 方便下次快速重连。',
+    'native.scanConnect': '扫码连接 Hub',
+    'native.switchHub': '扫描切换 Hub',
+    'native.scanning': '正在打开相机…',
+    'native.scanFailed': '扫码失败，请重试',
+    'native.invalidQr': '无法识别该二维码，请扫描电脑端 Matrix「手机扫码」中的二维码',
   },
 } as const;
 

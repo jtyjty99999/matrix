@@ -39,6 +39,7 @@ import { NodesModal } from './components/roster/NodesModal.js';
 import { RecordMetaModal } from './components/roster/RecordMetaModal.js';
 import { RosterPanel } from './components/roster/RosterPanel.js';
 import { WebTerminal } from './components/terminal/WebTerminal.js';
+import { useNativeShell } from './native/useNativeShell.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { usePreferences } from './preferences/context.js';
 import { getDisplayTitle } from './utils/format.js';
@@ -46,7 +47,7 @@ import { getDisplayTitle } from './utils/format.js';
 type WorkspaceTab = 'chat' | 'terminal' | 'review';
 
 export function App() {
-  const { t } = usePreferences();
+  const { t, theme, themeMeta } = usePreferences();
   const [authChecked, setAuthChecked] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [nodes, setNodes] = useState<NodeSummary[]>([]);
@@ -68,6 +69,48 @@ export function App() {
   const [mobileShowWorkspace, setMobileShowWorkspace] = useState(false);
 
   const wsRef = useRef<EventsWsClient | null>(null);
+
+  const handleNativeBack = useCallback((): boolean => {
+    if (editingRecord) {
+      setEditingRecord(null);
+      return true;
+    }
+    if (showMobileQrModal) {
+      setShowMobileQrModal(false);
+      return true;
+    }
+    if (showRecoveryModal) {
+      setShowRecoveryModal(false);
+      return true;
+    }
+    if (showNodesModal) {
+      setShowNodesModal(false);
+      return true;
+    }
+    if (showCreateModal) {
+      setShowCreateModal(false);
+      setCreateInitialValues(null);
+      return true;
+    }
+    if (mobileShowWorkspace) {
+      setMobileShowWorkspace(false);
+      return true;
+    }
+    return false;
+  }, [
+    editingRecord,
+    showMobileQrModal,
+    showRecoveryModal,
+    showNodesModal,
+    showCreateModal,
+    mobileShowWorkspace,
+  ]);
+
+  useNativeShell({
+    onBack: handleNativeBack,
+    theme,
+    backgroundColor: themeMeta.bgPreview,
+  });
 
   const refreshRecords = useCallback(async () => {
     try {
@@ -432,7 +475,7 @@ export function App() {
         {selectedSession ? (
           <>
             {/* Session Workspace Header */}
-            <header className="flex items-center justify-between gap-2 border-b border-slate-800/80 bg-[#0d111a] px-3 py-2.5">
+            <header className="flex items-center justify-between gap-2 border-b border-slate-800/80 bg-[#0d111a] px-3 pb-2.5 pt-[calc(0.625rem+env(safe-area-inset-top))]">
               <div className="flex min-w-0 items-center gap-2">
                 <button
                   type="button"
@@ -562,7 +605,7 @@ export function App() {
             </div>
 
             {/* Mobile Bottom Navigation */}
-            <nav className="flex items-center justify-around border-t border-slate-800 bg-[#0d111a] py-1.5 sm:hidden">
+            <nav className="flex items-center justify-around border-t border-slate-800 bg-[#0d111a] pb-[calc(0.375rem+env(safe-area-inset-bottom))] pt-1.5 sm:hidden">
               {(
                 [
                   ['chat', t('tabs.chat'), MessageSquare],
@@ -574,11 +617,12 @@ export function App() {
                   key={tab}
                   type="button"
                   onClick={() => setActiveTab(tab)}
-                  className={`flex flex-col items-center gap-0.5 px-4 py-1 text-[11px] font-medium ${
+                  data-testid={`mobile-tab-${tab}`}
+                  className={`flex flex-1 flex-col items-center gap-0.5 px-2 py-2 text-[11px] font-medium ${
                     activeTab === tab ? 'text-sky-400' : 'text-slate-400'
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
+                  <Icon className="h-5 w-5" />
                   <span>{label}</span>
                 </button>
               ))}
@@ -586,7 +630,7 @@ export function App() {
           </>
         ) : (
           <div className="flex h-full flex-col">
-            <div className="flex items-center justify-end gap-2 border-b border-slate-800/80 bg-[#0d111a] px-4 py-2.5">
+            <div className="flex items-center justify-end gap-2 border-b border-slate-800/80 bg-[#0d111a] px-4 pb-2.5 pt-[calc(0.625rem+env(safe-area-inset-top))]">
               <button
                 type="button"
                 onClick={() => setShowRecoveryModal(true)}

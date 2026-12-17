@@ -1,6 +1,6 @@
 # 技术设计：Matrix 移动端 App（扫码连接 / QR Pairing Mobile App）
 
-> **状态**：设计评审中（Design Review · 暂未实现）  
+> **状态**：Phase 1 已实现（iOS / Android Capacitor 壳 + 扫码配对 + Tailscale 支持）  
 > **目标版本**：`v0.2+`  
 > **目标**：为 Matrix (Agent Hub) 提供 iOS / Android 移动端 App，解决移动端网页在**扫码连接、全屏体验、原生交互与多网络切换**上的不便；核心入口为「扫描电脑端二维码即可连接」。
 

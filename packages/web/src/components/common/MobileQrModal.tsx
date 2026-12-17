@@ -15,6 +15,10 @@ import {
   type MobileLoginTokenResponse,
 } from '../../api/client.js';
 import { usePreferences } from '../../preferences/context.js';
+import {
+  pickDefaultNodeHubOrigin,
+  sortCandidatesForRemotePairing,
+} from '../../utils/node-pairing.js';
 
 const CUSTOM_URL_STORAGE_KEY = 'matrix.mobileCustomUrl';
 
@@ -122,7 +126,9 @@ export function MobileQrModal({
           return;
         }
         setInfo(accessInfo);
-        setSelectedBaseUrl(accessInfo.recommendedUrl);
+        // Prefer a reachable Tailscale address by default so phones on the
+        // tailnet can connect even when they are not on the Hub's Wi-Fi.
+        setSelectedBaseUrl(pickDefaultNodeHubOrigin(accessInfo, accessInfo.recommendedUrl));
         setTokenInfo(issued);
         setSecondsLeft(Math.max(0, Math.ceil((issued.expiresAt - Date.now()) / 1000)));
         setLoading(false);
@@ -242,6 +248,12 @@ export function MobileQrModal({
 
         <div className="max-h-[82vh] space-y-4 overflow-y-auto p-5">
           <p className="text-xs text-slate-400">{t('mobile.subtitle')}</p>
+          <p
+            data-testid="mobile-app-hint"
+            className="rounded-lg border border-sky-500/25 bg-sky-500/10 px-3 py-2 text-[11px] leading-relaxed text-sky-200"
+          >
+            {t('mobile.appHint')}
+          </p>
 
           {error && (
             <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
@@ -388,7 +400,7 @@ export function MobileQrModal({
 
             {info && info.candidates.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
-                {info.candidates.map((cand) => {
+                {sortCandidatesForRemotePairing(info.candidates).map((cand) => {
                   const active = !useCustomUrl && effectiveBaseUrl === cand.url;
                   return (
                     <button

@@ -82,6 +82,9 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRoutesDeps): vo
   const { db, auth, registry, secureCookies } = deps;
 
   app.get('/api/health', async (_req, reply) => {
+    // Public, unauthenticated probe used by the desktop/mobile pairing shells
+    // (Capacitor WebView origins are cross-origin to the LAN/Tailscale Hub).
+    reply.header('access-control-allow-origin', '*');
     return sendOk(reply, { status: 'ok', time: Date.now() });
   });
 

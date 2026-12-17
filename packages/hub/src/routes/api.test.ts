@@ -105,6 +105,7 @@ describe('Hub REST API + embedded local Node full lifecycle', () => {
     // Health & me
     const health = await fetch(`${baseUrl}/api/health`);
     expect(health.status).toBe(200);
+    expect(health.headers.get('access-control-allow-origin')).toBe('*');
 
     const me = await fetch(`${baseUrl}/api/auth/me`, { headers: authHeaders() });
     expect(me.status).toBe(200);

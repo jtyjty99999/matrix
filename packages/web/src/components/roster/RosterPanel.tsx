@@ -28,6 +28,7 @@ import {
 } from '../../utils/format.js';
 import { usePreferences } from '../../preferences/context.js';
 import { PreferencesBar } from '../common/PreferencesBar.js';
+import { NativePairButton } from '../mobile/NativePairButton.js';
 import { AgentBadge, StatusPill } from '../common/StatusPill.js';
 
 interface RosterPanelProps {
@@ -110,7 +111,7 @@ export function RosterPanel({
   return (
     <aside className="flex h-full flex-col border-r border-slate-800/80 bg-[#0d111a]">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-800/80 px-3.5 py-3">
+      <div className="flex items-center justify-between border-b border-slate-800/80 px-3.5 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))]">
         <div className="flex items-center gap-2">
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
             <Sparkles className="h-4 w-4" />
@@ -137,6 +138,7 @@ export function RosterPanel({
           <div className="md:hidden">
             <PreferencesBar compact />
           </div>
+          <NativePairButton variant="header" />
           {onOpenRecovery && (
             <button
               type="button"

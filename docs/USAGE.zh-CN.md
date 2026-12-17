@@ -310,9 +310,42 @@ Matrix 自动关联 `dsh` 进程与 `$DSH_HOME/sessions/--<projectKey(cwd)>--/<s
 > **本地回环提示**：若 Hub 启动时仅监听 `127.0.0.1` 且未配置公网反代域名，弹窗会自动检测并给出提示及一键复制的 `--host 0.0.0.0` 重启命令。
 
 ### 手机连接常见问题排查
-- **电脑开启了 VPN / 代理存在多张网卡**：Matrix 会自动优先推荐真实物理 Wi-Fi / 有线网卡（如 `en0`、`eth0`），将 `utun*` / `tun*` / `docker*` 等虚拟隧道排在后面，并自动过滤 Clash / Surge 的 `198.18.0.0/15` Fake-IP。如果你的手机和电脑处于同一个 Tailscale 或公司 VPN 内，可在弹窗中手动点击对应候选地址切换。
-- **手机扫码后提示「无法访问」**：请依次确认（1）Hub 是以 `--host 0.0.0.0` 启动的；（2）手机与电脑在同一 Wi-Fi 且路由器未开启「AP 隔离 / 访客网络」；（3）宿主机防火墙放行了 `7777` 端口。
+- **电脑开启了 VPN / 代理存在多张网卡**：Matrix 会自动过滤 Clash / Surge 的 `198.18.0.0/15` Fake-IP 等虚拟网卡噪音，并在手机扫码弹窗中**默认优先选择可达的 Tailscale 地址**（`100.x.y.z:7777`），方便手机无论是否在同一 Wi-Fi，只要处于同一 tailnet 即可扫码直连；弹窗仍保留 Wi-Fi/局域网等候选地址芯片，可随时手动切换。
+- **手机扫码后提示「无法访问」**：请依次确认（1）Hub 是以 `--host 0.0.0.0` 启动的；（2）手机与电脑在同一 Wi-Fi 且路由器未开启「AP 隔离 / 访客网络」，或手机已连接同一 Tailscale tailnet；（3）宿主机防火墙放行了 `7777` 端口。
 - **添加到手机桌面（PWA 体验）**：在 iOS Safari 点「分享 → 添加到主屏幕」或在 Android Chrome 点「安装应用」，即可像原生 App 一样全屏使用。
+
+### 移动端 App（扫码连接 · Tailscale 友好）
+
+Matrix 提供基于 Capacitor 的 iOS / Android 原生壳（`packages/mobile`），复用现有 Web 控制台，并补充原生相机扫码、已保存 Hub 列表、Android 硬件返回键、状态栏主题同步、深链接 `matrix://pair` 与安全区适配。
+
+#### 构建与运行
+
+```bash
+pnpm install && pnpm build
+cd packages/mobile
+npx cap sync
+npx cap open ios      # 在 Xcode 选择模拟器 / 真机运行
+npx cap open android  # 在 Android Studio 运行
+```
+
+> iOS 工程使用 Swift Package Manager，无需安装 CocoaPods；真机运行前请在 Xcode 配置你的开发签名 Team。
+
+#### 扫码连接步骤（含 Tailscale）
+
+1. 确认电脑与手机已登录同一个 **Tailscale tailnet**（或处于同一 Wi-Fi）。Hub 需以 `--host 0.0.0.0` 启动：
+   ```bash
+   node packages/cli/dist/index.js hub start --host 0.0.0.0 --port 7777
+   ```
+2. 在电脑端点击顶栏 **手机扫码**。弹窗会自动优先选中可达的 Tailscale 地址（`http://100.x.y.z:7777`），二维码内容直接指向该地址；也可点击候选芯片切换到局域网地址或填写自定义 HTTPS 域名。
+3. 打开 Matrix App，点击 **打开相机扫码** 扫描二维码。App 会自动完成：解析配对信息 → 请求 `/api/health` 探活 → 保存到「已保存的 Hub」→ 在 App 内 WebView 打开 Hub 并通过一次性 `mobile_token` 免密登录（若二维码包含当前会话则直达该会话）。
+4. 下次打开 App 时，直接点击「已保存的 Hub」中的条目即可一键重连；Tailscale 地址会显示 `Tailscale` 徽标。
+
+#### Tailscale 连接说明
+
+- **无需公网 IP / 端口映射**：Tailscale 传输层由 WireGuard 端到端加密，手机即使在蜂窝网络或异地 Wi-Fi，只要 Tailscale 在线即可直接访问电脑的 `100.x.y.z:7777`。
+- **推荐 HTTPS / MagicDNS**：在 Hub 机器运行 `tailscale serve --bg 7777`，然后在「手机扫码」弹窗的「自定义 / 公网 HTTPS 域名」填入 `https://<机器名>.<tailnet>.ts.net` 后重新生成二维码；App 也支持在手动地址中输入 `https://<host>.ts.net`。
+- **若 Hub 仅监听 `127.0.0.1`**：Tailscale 无法直连 `7777`，请改用 `--host 0.0.0.0` 或使用上述 `tailscale serve`。若手机无法连通，请先在手机浏览器中测试 `http://100.x.y.z:7777/api/health` 确认 Tailscale 路线可达。
+- **权限提示**：iOS 首次访问局域网地址会弹出「本地网络」权限请求，请选择允许；首次扫码时 iOS / Android 会请求相机权限。
 
 ---
 

@@ -104,6 +104,52 @@ describe('MobileQrModal', () => {
     );
   });
 
+  it('prefers a reachable Tailscale Hub address for QR codes when available', async () => {
+    const infoWithTailscale: MobileAccessInfo = {
+      listenHost: '0.0.0.0',
+      listenPort: 7777,
+      isLoopbackOnly: false,
+      currentOrigin: 'http://192.168.1.50:7777',
+      isCurrentOriginReachable: true,
+      candidates: [
+        {
+          url: 'http://192.168.1.50:7777',
+          label: 'Wi-Fi / LAN (en0)',
+          kind: 'lan',
+          reachable: true,
+        },
+        {
+          url: 'http://100.88.12.34:7777',
+          label: 'Tailscale (utun4)',
+          kind: 'tailscale',
+          reachable: true,
+        },
+      ],
+      recommendedUrl: 'http://192.168.1.50:7777',
+    };
+
+    render(
+      <PreferencesProvider>
+        <MobileQrModal
+          selectedSessionId={null}
+          onClose={() => {}}
+          fetchAccessInfo={async () => infoWithTailscale}
+          issueToken={async () => ({
+            token: 'tok_tailscale_0123456789abcdef',
+            expiresAt: Date.now() + 120_000,
+            ttlSeconds: 120,
+          })}
+        />
+      </PreferencesProvider>,
+    );
+
+    await screen.findByTestId('mobile-qr-image');
+    expect(screen.getByTestId('mobile-qr-url').textContent).toBe(
+      'http://100.88.12.34:7777/#mobile_token=tok_tailscale_0123456789abcdef',
+    );
+    expect(screen.getByTestId('mobile-app-hint').textContent).toContain('Matrix Mobile App');
+  });
+
   it('calls default apiClient fetchAccessInfo and issueToken exactly once on mount without looping', async () => {
     const infoSpy = vi
       .spyOn(apiClient, 'getMobileAccessInfo')

@@ -310,9 +310,42 @@ You can open Matrix on your phone in seconds without typing URLs or passwords:
 > **Loopback warning**: If the Hub was started with `--host 127.0.0.1` and you are not behind a reverse proxy, the modal detects this automatically and displays a one-click copyable `--host 0.0.0.0` restart command.
 
 ### Troubleshooting Mobile Connections
-- **Multiple interfaces / VPN active**: Matrix automatically prioritizes physical Wi-Fi / Ethernet interfaces (e.g. `en0`, `eth0`) over VPN/TUN virtual interfaces (`utun*`, `tun*`, `docker*`) and skips Clash/Surge fake-IP ranges (`198.18.0.0/15`). If your phone connects over Tailscale or a corporate VPN instead of local Wi-Fi, simply tap the corresponding **Access Address** chip in the modal.
-- **Page unreachable on phone**: Confirm your phone and Hub host are on the same Wi-Fi (not a guest network with AP isolation enabled), that the Hub was started with `--host 0.0.0.0`, and that your OS firewall allows TCP `7777`.
+- **Multiple interfaces / VPN active**: Matrix filters out fake-IP / virtual interface noise (e.g. Clash/Surge `198.18.0.0/15`) and now **prefers a reachable Tailscale address (`100.x.y.z:7777`) by default in the Phone QR modal**, so a phone on the same tailnet can connect even when it is not on the Hub's Wi-Fi. Other LAN/Wi-Fi candidates remain available as chips for manual switching.
+- **Page unreachable on phone**: Confirm the Hub was started with `--host 0.0.0.0`, that your phone is on the same Wi-Fi (without AP isolation) or the same Tailscale tailnet, and that your OS firewall allows TCP `7777`.
 - **Add to Home Screen (PWA)**: In iOS Safari (**Share → Add to Home Screen**) or Android Chrome (**Install app**), you can pin Matrix as a full-screen mobile app.
+
+### Mobile App (QR Pairing · Tailscale-Ready)
+
+Matrix ships a Capacitor-based iOS / Android shell (`packages/mobile`) that reuses the existing Web console and adds native camera QR scanning, a saved-Hubs list, Android hardware back-button handling, status-bar theme sync, `matrix://pair` deep links, and safe-area polish.
+
+#### Build & Run
+
+```bash
+pnpm install && pnpm build
+cd packages/mobile
+npx cap sync
+npx cap open ios      # Choose a simulator / device in Xcode
+npx cap open android  # Open in Android Studio
+```
+
+> The iOS project uses Swift Package Manager (no CocoaPods required). Configure your signing team in Xcode before running on a physical device.
+
+#### Pairing Steps (Including Tailscale)
+
+1. Make sure your computer and phone are signed into the same **Tailscale tailnet** (or the same Wi-Fi) and start the Hub with `--host 0.0.0.0`:
+   ```bash
+   node packages/cli/dist/index.js hub start --host 0.0.0.0 --port 7777
+   ```
+2. On desktop, click **Phone QR**. The modal now automatically selects a reachable **Tailscale address (`http://100.x.y.z:7777`)** when available, so the QR code points there by default; you can still switch to a LAN chip or a custom HTTPS domain.
+3. Open the Matrix app and tap **Open Camera Scanner**, then scan the QR. The app parses the pairing payload, probes `/api/health`, saves the Hub to **Saved Hubs**, and navigates to the Hub inside the WebView where the existing one-time `mobile_token` flow signs you in (and jumps to the selected session if included).
+4. Next time you open the app, tap any entry under **Saved Hubs** to reconnect in one tap; Tailscale addresses display a `Tailscale` badge.
+
+#### Tailscale Notes
+
+- **No public IP or port forwarding required**: Tailscale encrypts transport end-to-end with WireGuard, so a phone on cellular or a remote Wi-Fi can reach `100.x.y.z:7777` as long as Tailscale is connected.
+- **HTTPS / MagicDNS recommended**: run `tailscale serve --bg 7777` on the Hub host, then use `https://<machine>.<tailnet>.ts.net` in the QR modal's custom HTTPS field (or enter it manually in the app).
+- **If Hub listens on `127.0.0.1` only**: Tailscale cannot reach port `7777` — restart with `--host 0.0.0.0` or use `tailscale serve`. Verify reachability from the phone's browser via `http://100.x.y.z:7777/api/health`.
+- **Permissions**: iOS prompts for Local Network access the first time you reach a LAN address; iOS/Android prompt for camera access on first scan.
 
 ---
 

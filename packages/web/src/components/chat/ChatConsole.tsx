@@ -269,7 +269,7 @@ export function ChatConsole({
       {/* Composer */}
       <form
         onSubmit={handleSubmit}
-        className="border-t border-slate-800/80 bg-[#0d111a] p-3"
+        className="border-t border-slate-800/80 bg-[#0d111a] px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3"
       >
         <div className="flex items-end gap-2">
           <textarea

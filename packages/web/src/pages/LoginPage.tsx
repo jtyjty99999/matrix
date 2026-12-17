@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Lock, Sparkles } from 'lucide-react';
 import type { AuthMeResponse } from '../api/client.js';
 import { PreferencesBar } from '../components/common/PreferencesBar.js';
+import { NativePairButton } from '../components/mobile/NativePairButton.js';
 import { usePreferences } from '../preferences/context.js';
 
 interface LoginPageProps {
@@ -31,7 +32,7 @@ export function LoginPage({ onLogin, initialError = null }: LoginPageProps) {
 
   return (
     <div className="relative flex h-full items-center justify-center bg-[#0b0e14] p-4">
-      <div className="absolute right-4 top-4">
+      <div className="absolute right-4 top-[calc(1rem+env(safe-area-inset-top))]">
         <PreferencesBar />
       </div>
       <div className="w-full max-w-sm rounded-2xl border border-slate-800 bg-[#121722] p-6 shadow-2xl">
@@ -86,6 +87,8 @@ export function LoginPage({ onLogin, initialError = null }: LoginPageProps) {
             <span>{loading ? t('login.submitting') : t('login.submit')}</span>
           </button>
         </form>
+
+        <NativePairButton variant="login" />
       </div>
     </div>
   );

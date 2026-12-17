@@ -984,6 +984,81 @@ describe('CodexAdapter', () => {
     expect(poll.newItems.map((i) => i.kind)).toEqual(['user_message']);
   });
 
+  it('assigns a new rollout to the session that submitted input, not another idle session in the same cwd', async () => {
+    const adapter = new CodexAdapter({ codexHome: tmpDir });
+    const paneOld = makePane({
+      cwd: projectDir,
+      agentKindHint: 'codex',
+      windowCreatedAtMs: Date.now() - 60_000,
+    });
+    const paneNew = makePane({
+      cwd: projectDir,
+      agentKindHint: 'codex',
+      windowCreatedAtMs: Date.now(),
+    });
+    const procsOld = [{ pid: 901, ppid: 1000, comm: 'codex', args: 'codex' }];
+    const procsNew = [{ pid: 902, ppid: 1000, comm: 'codex', args: 'codex' }];
+
+    await adapter.poll('sess-old', paneOld, procsOld);
+    await adapter.poll('sess-new', paneNew, procsNew);
+
+    adapter.noteInput('sess-new');
+    fs.writeFileSync(
+      rolloutPath,
+      `${sessionMetaLine()}\n${JSON.stringify({
+        timestamp: new Date().toISOString(),
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'from new session' }],
+        },
+      })}\n`,
+    );
+
+    const pollOld = await adapter.poll('sess-old', paneOld, procsOld);
+    expect(pollOld.externalSessionId).toBeNull();
+    expect(pollOld.newItems).toHaveLength(0);
+
+    const pollNew = await adapter.poll('sess-new', paneNew, procsNew);
+    expect(pollNew.externalSessionId).toBe(threadId);
+    expect(pollNew.newItems.map((i) => i.kind)).toEqual(['user_message']);
+  });
+
+  it('falls back to the most recently created window when no pending input was recorded', async () => {
+    const adapter = new CodexAdapter({ codexHome: tmpDir });
+    const paneOld = makePane({
+      cwd: projectDir,
+      agentKindHint: 'codex',
+      windowCreatedAtMs: Date.now() - 60_000,
+    });
+    const paneNew = makePane({
+      cwd: projectDir,
+      agentKindHint: 'codex',
+      windowCreatedAtMs: Date.now(),
+    });
+    const procsOld = [{ pid: 911, ppid: 1000, comm: 'codex', args: 'codex' }];
+    const procsNew = [{ pid: 912, ppid: 1000, comm: 'codex', args: 'codex' }];
+
+    await adapter.poll('sess-old', paneOld, procsOld);
+    await adapter.poll('sess-new', paneNew, procsNew);
+    fs.writeFileSync(
+      rolloutPath,
+      `${sessionMetaLine()}\n${JSON.stringify({
+        timestamp: new Date().toISOString(),
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'manual prompt' }],
+        },
+      })}\n`,
+    );
+
+    expect((await adapter.poll('sess-old', paneOld, procsOld)).externalSessionId).toBeNull();
+    expect((await adapter.poll('sess-new', paneNew, procsNew)).externalSessionId).toBe(threadId);
+  });
+
   it('detects Codex processes and formats policy metadata', () => {
     expect(isCodexProcess({ pid: 1, ppid: 0, comm: 'codex', args: 'codex' })).toBe(true);
     expect(

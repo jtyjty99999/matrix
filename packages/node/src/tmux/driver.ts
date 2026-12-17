@@ -9,6 +9,7 @@ const execFileAsync = promisify(execFile);
 
 const FIELD_SEP = '\x1f';
 const PASTE_THRESHOLD = 240;
+const SUBMIT_SETTLE_MS = 200;
 const PANE_READY_TIMEOUT_MS = 5_000;
 const PANE_READY_POLL_MS = 60;
 const PANE_READY_STABLE_MS = 120;
@@ -335,7 +336,7 @@ export class TmuxDriver {
       await this.runTmuxWithStdin(['load-buffer', '-b', bufName, '-'], normalized);
       await this.runTmux(['paste-buffer', '-p', '-d', '-b', bufName, '-t', target]);
       if (submit) {
-        await delay(50);
+        await delay(SUBMIT_SETTLE_MS);
         await this.runTmux(['send-keys', '-t', target, 'Enter']);
       }
       return;
@@ -343,7 +344,9 @@ export class TmuxDriver {
 
     await this.runTmux(['send-keys', '-t', target, '-l', '--', normalized]);
     if (submit) {
-      await delay(30);
+      // Codex TUI coalesces rapid key bursts (especially CJK/long text) as a paste;
+      // give it time to drain the text before pressing Enter or the submit is dropped.
+      await delay(SUBMIT_SETTLE_MS);
       await this.runTmux(['send-keys', '-t', target, 'Enter']);
     }
   }

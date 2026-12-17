@@ -362,6 +362,7 @@ export class NodeRuntime {
           .object({ sessionId: z.string().min(1), input: SessionInputSchema })
           .parse(params);
         const tracked = this.requireSession(sessionId);
+        this.codexAdapter.noteInput(sessionId);
         await this.tmux.sendInput(tracked.pane.paneId, input.text, input.submit);
         if (
           input.submit &&

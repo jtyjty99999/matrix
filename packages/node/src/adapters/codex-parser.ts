@@ -37,6 +37,7 @@ export interface CodexTailState {
   approvalByRequestId: Map<string, ApprovalItem>;
   codexPids: number[];
   minRolloutMtimeMs: number;
+  windowCreatedAtMs: number;
 }
 
 export interface CodexLineParseResult {
@@ -67,6 +68,7 @@ export function createInitialCodexTailState(): CodexTailState {
     approvalByRequestId: new Map(),
     codexPids: [],
     minRolloutMtimeMs: 0,
+    windowCreatedAtMs: 0,
   };
 }
 

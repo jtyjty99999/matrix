@@ -20,6 +20,7 @@ import {
   locateLatestCodexRollout,
   readCodexNewLines,
   resolveCodexHome,
+  type LocatedCodexRollout,
 } from './codex-rollout.js';
 
 export interface CodexAdapterOptions {
@@ -27,6 +28,8 @@ export interface CodexAdapterOptions {
 }
 
 const ROLLOUT_MTIME_SLACK_MS = 1_000;
+const PENDING_INPUT_TTL_MS = 5 * 60_000;
+const PENDING_INPUT_FUTURE_SKEW_MS = 250;
 const CODEX_RESUME_THREAD_RE =
   /\bresume\b\s+['"]?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})['"]?/i;
 
@@ -34,9 +37,15 @@ export class CodexAdapter implements AgentAdapter {
   public readonly kind = 'codex' as const;
   private readonly codexHome: string;
   private readonly states = new Map<string, CodexTailState>();
+  private readonly pendingInputs = new Map<string, number>();
 
   public constructor(options: CodexAdapterOptions = {}) {
     this.codexHome = resolveCodexHome(options.codexHome);
+  }
+
+  /** Records that a prompt submitted at `ts` is waiting for its rollout to appear. */
+  public noteInput(sessionId: string, ts = Date.now()): void {
+    this.pendingInputs.set(sessionId, ts);
   }
 
   public async poll(
@@ -107,6 +116,7 @@ export class CodexAdapter implements AgentAdapter {
 
   public forget(sessionId: string): void {
     this.states.delete(sessionId);
+    this.pendingInputs.delete(sessionId);
   }
 
   private syncRolloutBinding(
@@ -115,9 +125,11 @@ export class CodexAdapter implements AgentAdapter {
     pane: DiscoveredPane,
     descendants: readonly ProcessInfo[],
   ): void {
+    state.windowCreatedAtMs = pane.windowCreatedAtMs ?? 0;
     this.trackCodexProcesses(state, descendants);
 
     if (state.rolloutPath && fs.existsSync(state.rolloutPath)) {
+      this.pendingInputs.delete(sessionId);
       const compressedPath = resolveCompressedReplacement(state.rolloutPath);
       if (compressedPath) {
         resetCodexTailState(state, compressedPath, state.externalSessionId);
@@ -127,17 +139,14 @@ export class CodexAdapter implements AgentAdapter {
 
     const claimedPaths = new Set<string>();
     for (const [id, other] of this.states) {
-      if (id !== sessionId && other.rolloutPath) {
+      if (id !== sessionId && other.rolloutPath && fs.existsSync(other.rolloutPath)) {
         claimedPaths.add(other.rolloutPath);
       }
     }
 
     const resumeThreadId = extractCodexResumeThreadId(descendants);
     const preferredSessionId = resumeThreadId ?? state.externalSessionId;
-    const windowFloorMs =
-      pane.windowCreatedAtMs && pane.windowCreatedAtMs > 0
-        ? Math.max(0, pane.windowCreatedAtMs - ROLLOUT_MTIME_SLACK_MS)
-        : 0;
+    const windowFloorMs = rolloutFloorMs(state.windowCreatedAtMs);
     const minMtimeMs = preferredSessionId
       ? 0
       : Math.max(windowFloorMs, state.minRolloutMtimeMs);
@@ -150,10 +159,64 @@ export class CodexAdapter implements AgentAdapter {
     if (!located) {
       return;
     }
+    if (!preferredSessionId && !this.isRolloutOwner(sessionId, located)) {
+      return;
+    }
+    this.pendingInputs.delete(sessionId);
     resetCodexTailState(state, located.filePath, located.sessionId || null);
     if (!state.cliVersion && located.cliVersion) {
       state.cliVersion = located.cliVersion;
     }
+  }
+
+  /**
+   * Decides which unbound session in the same cwd owns a newly created rollout.
+   * Prefers the session with the most recent submitted input around the rollout's
+   * mtime; otherwise falls back to the most recently created tmux window.
+   */
+  private isRolloutOwner(sessionId: string, located: LocatedCodexRollout): boolean {
+    interface Candidate {
+      readonly id: string;
+      readonly windowCreatedAtMs: number;
+      readonly pendingAt: number | null;
+    }
+    const candidates: Candidate[] = [];
+    for (const [id, state] of this.states) {
+      if (state.rolloutPath && fs.existsSync(state.rolloutPath)) {
+        continue;
+      }
+      if (rolloutFloorMs(state.windowCreatedAtMs) > located.mtimeMs) {
+        continue;
+      }
+      const pendingAt = this.pendingInputs.get(id);
+      const isPendingRecent =
+        pendingAt !== undefined &&
+        pendingAt <= located.mtimeMs + PENDING_INPUT_FUTURE_SKEW_MS &&
+        located.mtimeMs - pendingAt <= PENDING_INPUT_TTL_MS;
+      candidates.push({
+        id,
+        windowCreatedAtMs: state.windowCreatedAtMs,
+        pendingAt: isPendingRecent ? (pendingAt ?? null) : null,
+      });
+    }
+    if (candidates.length === 0) {
+      return true;
+    }
+    const pendingCandidates = candidates.filter((c) => c.pendingAt !== null);
+    const pool = pendingCandidates.length > 0 ? pendingCandidates : candidates;
+    let best = pool[0] as Candidate;
+    for (const candidate of pool) {
+      const candidateKey =
+        pendingCandidates.length > 0
+          ? (candidate.pendingAt ?? 0)
+          : candidate.windowCreatedAtMs;
+      const bestKey =
+        pendingCandidates.length > 0 ? (best.pendingAt ?? 0) : best.windowCreatedAtMs;
+      if (candidateKey > bestKey) {
+        best = candidate;
+      }
+    }
+    return best.id === sessionId;
   }
 
   private trackCodexProcesses(
@@ -199,6 +262,12 @@ export function extractCodexResumeThreadId(
     }
   }
   return null;
+}
+
+function rolloutFloorMs(windowCreatedAtMs: number): number {
+  return windowCreatedAtMs > 0
+    ? Math.max(0, windowCreatedAtMs - ROLLOUT_MTIME_SLACK_MS)
+    : 0;
 }
 
 function resolveCompressedReplacement(rolloutPath: string): string | null {

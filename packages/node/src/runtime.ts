@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import os from 'node:os';
 import {
+  AgentKindSchema,
   AppError,
   applyStatusSignal,
   BinaryFrameFlags,
@@ -25,12 +26,14 @@ import {
 } from '@agent-hub/shared';
 import { z } from 'zod';
 import { ClaudeAdapter } from './adapters/claude-adapter.js';
+import { CodexAdapter } from './adapters/codex-adapter.js';
 import { DshAdapter } from './adapters/dsh-adapter.js';
 import { GenericAdapter } from './adapters/generic-adapter.js';
 import { snapshotProcessTree, type ProcessInfo } from './adapters/proc-tree.js';
 import type { AdapterPollResult } from './adapters/types.js';
 import {
   LocalHookServer,
+  type CodexHookCallbackPayload,
   type HookEventCallbackPayload,
   type ShellHookCallbackPayload,
 } from './hooks/hook-server.js';
@@ -72,6 +75,7 @@ export interface NodeRuntimeOptions {
   readonly socketName?: string;
   readonly claudeDir?: string;
   readonly dshHome?: string;
+  readonly codexHome?: string;
   readonly pollIntervalMs?: number;
   readonly enableHookServer?: boolean;
   readonly ptyFactory?: PtyFactory;
@@ -82,7 +86,7 @@ const RestoreRpcParamsSchema = z.object({
   name: z.string().min(1).max(64),
   windowName: z.string().max(64).optional(),
   cwd: z.string().min(1),
-  agentKind: z.enum(['claude', 'dsh', 'generic', 'daemon']).default('generic'),
+  agentKind: AgentKindSchema.default('generic'),
   command: z.string().max(1024).optional(),
   shellOnly: z.boolean().default(false),
   displayName: z.string().max(120).optional(),
@@ -114,6 +118,7 @@ export class NodeRuntime {
   private readonly ptyManager: PtyManager;
   private readonly claudeAdapter: ClaudeAdapter;
   private readonly dshAdapter: DshAdapter;
+  private readonly codexAdapter: CodexAdapter;
   private readonly genericAdapter: GenericAdapter;
   private readonly commandTracker: CommandTracker;
   private readonly hookServer: LocalHookServer;
@@ -142,6 +147,7 @@ export class NodeRuntime {
     });
     this.claudeAdapter = new ClaudeAdapter({ claudeDir: options.claudeDir });
     this.dshAdapter = new DshAdapter({ dshHome: options.dshHome });
+    this.codexAdapter = new CodexAdapter({ codexHome: options.codexHome });
     this.genericAdapter = new GenericAdapter(this.tmux);
     this.commandTracker = new CommandTracker();
     this.pollIntervalMs = options.pollIntervalMs ?? 2000;
@@ -149,6 +155,7 @@ export class NodeRuntime {
     this.hookServer = new LocalHookServer({
       onHook: (ev) => this.handleHookEvent(ev),
       onShellHook: (ev) => this.handleShellHookEvent(ev),
+      onCodexHook: (ev) => this.handleCodexHookEvent(ev),
     });
   }
 
@@ -208,11 +215,13 @@ export class NodeRuntime {
   public getHookServerInfo(): {
     readonly url: string;
     readonly shellUrl: string;
+    readonly codexUrl: string;
     readonly secret: string;
   } {
     return {
       url: this.hookServer.getHookUrl(),
       shellUrl: this.hookServer.getShellHookUrl(),
+      codexUrl: this.hookServer.getCodexHookUrl(),
       secret: this.hookServer.getSecret(),
     };
   }
@@ -282,7 +291,7 @@ export class NodeRuntime {
         const { tmuxSessionId, agentKind, displayName } = z
           .object({
             tmuxSessionId: z.string().min(1),
-            agentKind: z.enum(['claude', 'dsh', 'generic', 'daemon']).optional(),
+            agentKind: AgentKindSchema.optional(),
             displayName: z.string().max(120).optional(),
           })
           .parse(params);
@@ -756,6 +765,8 @@ export class NodeRuntime {
           groupName: tracked.groupName ?? tracked.summary.meta.groupName,
           gitBranch: gitBranch ?? tracked.summary.meta.gitBranch,
           permissionMode: pollRes.permissionMode ?? tracked.summary.meta.permissionMode,
+          approvalPolicy: pollRes.approvalPolicy ?? tracked.summary.meta.approvalPolicy,
+          sandboxPolicy: pollRes.sandboxPolicy ?? tracked.summary.meta.sandboxPolicy,
           agentProfile: pollRes.agentProfile ?? tracked.summary.meta.agentProfile,
           agentArgs: pollRes.agentArgs ? [...pollRes.agentArgs] : tracked.summary.meta.agentArgs,
           lastRunningCommand: tracked.lastRunningCommand ?? tracked.summary.meta.lastRunningCommand,
@@ -788,6 +799,7 @@ export class NodeRuntime {
         this.sessions.delete(existingId);
         this.claudeAdapter.forget(existingId);
         this.dshAdapter.forget(existingId);
+        this.codexAdapter.forget(existingId);
         this.genericAdapter.forget(existingId);
         this.commandTracker.forget(existingId);
         this.sink?.emitEvent({ kind: 'session.removed', sessionId: existingId });
@@ -828,6 +840,7 @@ export class NodeRuntime {
       env['AGENT_HUB_SHELL_HOOK_URL'] = `${this.hookServer.getShellHookUrl()}?sessionId=${hubSessionId}${
         input.recordId ? `&recordId=${encodeURIComponent(input.recordId)}` : ''
       }`;
+      env['AGENT_HUB_CODEX_HOOK_URL'] = `${this.hookServer.getCodexHookUrl()}?sessionId=${hubSessionId}`;
       env['AGENT_HUB_HOOK_SECRET'] = this.hookServer.getSecret();
     }
 
@@ -905,6 +918,10 @@ export class NodeRuntime {
     const dshRes = await this.dshAdapter.poll(sessionId, pane, descendants);
     if (dshRes.matched) {
       return dshRes;
+    }
+    const codexRes = await this.codexAdapter.poll(sessionId, pane, descendants);
+    if (codexRes.matched) {
+      return codexRes;
     }
     return this.genericAdapter.poll(sessionId, pane, descendants);
   }
@@ -1009,6 +1026,95 @@ export class NodeRuntime {
       updatedAt: ts,
     };
     this.sink?.emitEvent({ kind: 'session.updated', session: tracked.summary });
+  }
+
+  private handleCodexHookEvent(ev: CodexHookCallbackPayload): void {
+    const tracked = this.findSessionForCodexHook(ev);
+    if (!tracked) {
+      return;
+    }
+    const ts = ev.ts;
+    let nextState = tracked.statusState;
+    const newItems: TimelineItem[] = [];
+
+    if (
+      ev.eventName === 'UserPromptSubmit' ||
+      ev.eventName === 'PreToolUse'
+    ) {
+      nextState = applyStatusSignal(nextState, { type: 'work_started', ts });
+    } else if (ev.eventName === 'PermissionRequest') {
+      const requestId = `codex-hook-${ts}`;
+      const toolName = ev.payload.tool_name ?? 'Tool';
+      const summary =
+        ev.payload.message ?? ev.payload.reason ?? `Permission requested for ${toolName}`;
+      nextState = applyStatusSignal(nextState, { type: 'approval_requested', requestId, ts });
+      newItems.push({
+        id: `approval:${requestId}`,
+        ts,
+        kind: 'approval_request',
+        requestId,
+        toolName,
+        summary,
+        detail: ev.payload.tool_input,
+        source: 'hook',
+      });
+    } else if (
+      ev.eventName === 'PostToolUse' ||
+      ev.eventName === 'Stop' ||
+      ev.eventName === 'SessionEnd'
+    ) {
+      for (const requestId of tracked.statusState.pendingApprovalIds) {
+        nextState = applyStatusSignal(nextState, { type: 'approval_resolved', requestId, ts });
+      }
+      nextState = applyStatusSignal(nextState, { type: 'work_finished', ts });
+    } else if (ev.eventName === 'StopFailure' || ev.eventName === 'Error') {
+      nextState = applyStatusSignal(nextState, {
+        type: 'error_occurred',
+        message: ev.payload.error ?? ev.payload.message ?? 'Codex stopped with an error',
+        ts,
+      });
+    }
+
+    tracked.statusState = nextState;
+    if (newItems.length > 0) {
+      tracked.extraItems = mergeTimelineItems(tracked.extraItems, newItems);
+      this.sink?.emitEvent({
+        kind: 'timeline.append',
+        sessionId: tracked.summary.id,
+        items: newItems,
+      });
+    }
+
+    tracked.summary = {
+      ...tracked.summary,
+      externalSessionId: tracked.summary.externalSessionId ?? ev.externalSessionId,
+      status: nextState.status,
+      needsAttention: nextState.needsAttention,
+      lastActivityAt: ts,
+      updatedAt: ts,
+    };
+    this.sink?.emitEvent({ kind: 'session.updated', session: tracked.summary });
+  }
+
+  private findSessionForCodexHook(ev: CodexHookCallbackPayload): TrackedSession | null {
+    if (ev.hubSessionId && this.sessions.has(ev.hubSessionId)) {
+      return this.sessions.get(ev.hubSessionId) ?? null;
+    }
+    if (ev.externalSessionId) {
+      for (const s of this.sessions.values()) {
+        if (s.summary.externalSessionId === ev.externalSessionId) {
+          return s;
+        }
+      }
+    }
+    if (ev.cwd) {
+      for (const s of this.sessions.values()) {
+        if (s.pane.cwd === ev.cwd) {
+          return s;
+        }
+      }
+    }
+    return null;
   }
 
   private handleShellHookEvent(ev: ShellHookCallbackPayload): void {
@@ -1127,6 +1233,8 @@ export class NodeRuntime {
       base = this.claudeAdapter.getTimeline(id, limit);
     } else if (tracked.summary.agentKind === 'dsh') {
       base = this.dshAdapter.getTimeline(id, limit);
+    } else if (tracked.summary.agentKind === 'codex') {
+      base = this.codexAdapter.getTimeline(id, limit);
     } else {
       base = this.genericAdapter.getTimeline(id);
     }
@@ -1158,6 +1266,8 @@ function hasSummaryChanged(a: SessionSummary, b: SessionSummary): boolean {
     a.meta.lastRunningCommand !== b.meta.lastRunningCommand ||
     a.meta.lastOutputSnapshot !== b.meta.lastOutputSnapshot ||
     a.meta.agentProfile !== b.meta.agentProfile ||
+    a.meta.approvalPolicy !== b.meta.approvalPolicy ||
+    a.meta.sandboxPolicy !== b.meta.sandboxPolicy ||
     a.meta.recordId !== b.meta.recordId ||
     a.meta.groupName !== b.meta.groupName ||
     a.externalSessionId !== b.externalSessionId

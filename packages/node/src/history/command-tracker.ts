@@ -202,15 +202,40 @@ export function cleanOutputSnapshot(
   return redacted.length > maxChars ? redacted.slice(-maxChars) : redacted;
 }
 
+const CODEX_SAFE_VALUE_FLAGS = new Set([
+  '--model',
+  '-m',
+  '--sandbox',
+  '-s',
+  '--ask-for-approval',
+  '-a',
+  '--profile',
+  '-p',
+  '--cd',
+  '-C',
+]);
+
+const CODEX_SAFE_BOOLEAN_FLAGS = new Set([
+  '--search',
+  '--full-auto',
+  '--no-alt-screen',
+  '--skip-git-repo-check',
+]);
+
 export function extractAgentCliOptions(
-  agentKind: 'claude' | 'dsh',
+  agentKind: 'claude' | 'dsh' | 'codex',
   descendants: readonly ProcessInfo[],
 ): { readonly agentProfile?: string; readonly agentArgs?: string[] } {
   const matcher =
     agentKind === 'claude'
       ? (p: ProcessInfo) => /\bclaude\b/i.test(p.comm) || /\bclaude\b/i.test(p.args)
-      : (p: ProcessInfo) =>
-          /\bdsh\b/i.test(p.comm) || /deepseek-harness|@deepseek-ai\/dsh|\bdsh\b/i.test(p.args);
+      : agentKind === 'codex'
+        ? (p: ProcessInfo) =>
+            /\bcodex\b/i.test(p.comm) ||
+            /@openai\/codex\b/i.test(p.args) ||
+            /(?:^|\/|\s)codex(?:\.js)?(?:\s|$)/i.test(p.args)
+        : (p: ProcessInfo) =>
+            /\bdsh\b/i.test(p.comm) || /deepseek-harness|@deepseek-ai\/dsh|\bdsh\b/i.test(p.args);
 
   const proc = descendants.find(matcher);
   if (!proc || !proc.args) {
@@ -218,6 +243,9 @@ export function extractAgentCliOptions(
   }
 
   const tokens = splitArgsSimple(proc.args);
+  if (agentKind === 'codex') {
+    return extractCodexCliOptions(tokens);
+  }
   let agentProfile: string | undefined;
   const agentArgs: string[] = [];
 
@@ -255,6 +283,50 @@ export function extractAgentCliOptions(
           agentArgs.push(flag, val);
         }
       }
+    }
+  }
+
+  return {
+    agentProfile,
+    agentArgs: agentArgs.length > 0 ? agentArgs : undefined,
+  };
+}
+
+function extractCodexCliOptions(tokens: readonly string[]): {
+  readonly agentProfile?: string;
+  readonly agentArgs?: string[];
+} {
+  let agentProfile: string | undefined;
+  const agentArgs: string[] = [];
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i] ?? '';
+    if (!tok.startsWith('-')) {
+      continue;
+    }
+    if (CODEX_SAFE_BOOLEAN_FLAGS.has(tok)) {
+      agentArgs.push(tok);
+      continue;
+    }
+    const eqIdx = tok.indexOf('=');
+    const flagName = eqIdx > 0 ? tok.slice(0, eqIdx) : tok;
+    if (!CODEX_SAFE_VALUE_FLAGS.has(flagName)) {
+      continue;
+    }
+    let value: string | undefined;
+    if (eqIdx > 0) {
+      value = tok.slice(eqIdx + 1);
+      agentArgs.push(`${flagName}=${value}`);
+    } else {
+      const next = tokens[i + 1];
+      if (next && !next.startsWith('-')) {
+        value = next;
+        agentArgs.push(flagName, next);
+        i += 1;
+      }
+    }
+    if (value && (flagName === '--profile' || flagName === '-p')) {
+      agentProfile = value;
     }
   }
 

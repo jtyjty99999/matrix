@@ -228,6 +228,23 @@ Matrix 自动关联 `dsh` 进程与 `$DSH_HOME/sessions/--<projectKey(cwd)>--/<s
 - 使用 Node 内置 `zlib.zstdDecompressSync` 增量解压拼接的 Zstandard 帧；遇到并发写入导致的半帧/撕裂帧时自动退避重试并回退全量恢复，绝不丢事件或崩溃。
 - 将 `turn/start`、`turn/end`、`user/message`、`assistant/message`、`text-chunks`、`reasoning-chunks`、`tool/call`、`tool/result`、`approval/asked`、`approval/decided`、`session/title` 统一映射至 Chat 时间线。
 
+### OpenAI Codex CLI (`codex`)
+Matrix 通过进程树识别 `codex` pane，并增量追踪 `${CODEX_HOME:-~/.codex}/sessions/YYYY/MM/DD/rollout-<timestamp>-<uuid>.jsonl`（自动兼容 `.jsonl.zst` 压缩、撕裂行与子代理过滤）：
+- 将 `response_item` 中的用户/助手消息、`function_call`（`exec_command` / `shell` / `apply_patch` / MCP 工具）与输出、以及 `event_msg` 的 `token_count` 用量映射为 Chat 时间线与 `usage`；过滤 `<environment_context>` 等注入文本，敏感凭据自动脱敏。
+- 读取 `turn_context` 中的 `approval_policy` / `sandbox_policy` 到会话元信息；重启后「恢复中心」自动生成 `codex resume '<thread-id>'` 续聊命令。
+- **可选 Codex Hooks**：Matrix 启动的会话会注入 `AGENT_HUB_CODEX_HOOK_URL` 与 `AGENT_HUB_HOOK_SECRET`，并提供 `node packages/cli/dist/index.js hook codex` 转发命令（从 stdin 读取 Codex hook JSON 并 POST 到本机 `/hooks/codex`）。在 `~/.codex/config.toml` 中按需加入（并在 Codex `/hooks` 中信任一次）：
+  ```toml
+  [features]
+  hooks = true
+
+  [[hooks.PermissionRequest]]
+  [[hooks.PermissionRequest.hooks]]
+  type = "command"
+  command = ["node", "/abs/path/matrix/packages/cli/dist/index.js", "hook", "codex"]
+  ```
+  启用后可获得亚秒级 `waiting_approval` 审批卡片与 `Stop` / `UserPromptSubmit` 状态切换；未配置 hooks 时零配置即可观测时间线、工具调用与 Token 用量。
+- 若使用自定义 Codex 主目录，可在启动节点时加 `--codex-home <dir>` 或设置 `CODEX_HOME`。
+
 ### Generic CLI 与后台守护进程
 对于任意 Shell、测试脚本或长驻服务，Matrix 通过 `tmux capture-pane` 定时抓取最近输出、清洗 ANSI 转义序列、依据输出活跃度自动判定 `running` / `idle` / `error`，并提供完整的实时 Web 终端控制。
 

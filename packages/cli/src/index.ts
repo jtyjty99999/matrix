@@ -59,7 +59,8 @@ function printHelp(): void {
       '  agent-hub init [--username admin] [--password <pass>] [--data-dir <dir>]',
       '  agent-hub hub start [--host 127.0.0.1] [--port 7777] [--no-local-node] [--secure-cookies]',
       '  agent-hub node pair --name <node-name> [--data-dir <dir>]',
-      '  agent-hub node start --hub <wss://host/ws/node> --node-id <id> --token <token> [--name <name>]',
+      '  agent-hub node start --hub <wss://host/ws/node> --node-id <id> --token <token> [--name <name>] [--codex-home <dir>]',
+      '  agent-hub hook codex   (reads Codex hook JSON from stdin and forwards to the local Node hook receiver)',
     ].join('\n'),
   );
 }
@@ -190,6 +191,7 @@ async function runNodeStart(flags: Record<string, string | boolean>): Promise<vo
     typeof flags['token'] === 'string' ? flags['token'] : (process.env['AGENT_NODE_TOKEN'] ?? '');
   const name = typeof flags['name'] === 'string' ? flags['name'] : os.hostname();
   const socketName = typeof flags['tmux-socket'] === 'string' ? flags['tmux-socket'] : undefined;
+  const codexHome = typeof flags['codex-home'] === 'string' ? flags['codex-home'] : undefined;
 
   if (!hubWsUrl || !nodeId || !token) {
     throw new Error('Required: --hub <ws(s)://.../ws/node> --node-id <id> --token <token>');
@@ -200,6 +202,7 @@ async function runNodeStart(flags: Record<string, string | boolean>): Promise<vo
     nodeName: name,
     hubUrl: hubWsUrl,
     socketName,
+    codexHome,
   });
   const client = new WsNodeClient({
     hubWsUrl,
@@ -228,6 +231,49 @@ async function runNodeStart(flags: Record<string, string | boolean>): Promise<vo
   process.once('SIGTERM', () => void shutdown());
 }
 
+async function readStdinLimited(maxBytes = 1024 * 1024): Promise<string> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of process.stdin as AsyncIterable<Buffer | string>) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+    total += buf.length;
+    if (total > maxBytes) {
+      break;
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function runHookCodex(): Promise<void> {
+  const url = process.env['AGENT_HUB_CODEX_HOOK_URL'];
+  const secret = process.env['AGENT_HUB_HOOK_SECRET'];
+  if (!url || !secret) {
+    return;
+  }
+  const body = await readStdinLimited();
+  if (!body.trim()) {
+    return;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1200);
+  try {
+    await fetch(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-agent-hook-secret': secret,
+      },
+      body,
+      signal: controller.signal,
+    });
+  } catch {
+    // Never block the Codex TUI on Matrix hook forwarding failures
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function main(): Promise<void> {
   const [, , cmd, subcmd, ...rest] = process.argv;
   if (!cmd || cmd === '--help' || cmd === '-h') {
@@ -249,6 +295,10 @@ async function main(): Promise<void> {
   }
   if (cmd === 'node' && subcmd === 'start') {
     await runNodeStart(parseFlags(rest));
+    return;
+  }
+  if (cmd === 'hook' && subcmd === 'codex') {
+    await runHookCodex();
     return;
   }
 

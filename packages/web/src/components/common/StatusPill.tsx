@@ -54,6 +54,7 @@ export function StatusPill({ status, compact = false }: StatusPillProps) {
 const AGENT_LABELS: Record<AgentKind, { readonly label: string; readonly cls: string }> = {
   claude: { label: 'Claude', cls: 'bg-orange-500/15 text-orange-300 border-orange-500/30' },
   dsh: { label: 'DSH', cls: 'bg-violet-500/15 text-violet-300 border-violet-500/30' },
+  codex: { label: 'Codex', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
   generic: { label: 'CLI', cls: 'bg-slate-700/50 text-slate-300 border-slate-600/40' },
   daemon: { label: 'Daemon', cls: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30' },
 };

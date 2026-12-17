@@ -135,6 +135,10 @@ export function buildAgentResumeCommand(params: {
     ];
     return parts.join(' ');
   }
+  if (agentKind === 'codex') {
+    const parts = ['codex', 'resume', quoteShellArg(trimmedId), ...formattedArgs];
+    return parts.join(' ');
+  }
   return null;
 }
 

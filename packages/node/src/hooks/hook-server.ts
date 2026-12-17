@@ -17,6 +17,36 @@ const ClaudeHookPayloadSchema = z
 
 export type ClaudeHookPayload = z.infer<typeof ClaudeHookPayloadSchema>;
 
+const CodexHookPayloadSchema = z
+  .object({
+    hook_event_name: z.string().optional(),
+    event_name: z.string().optional(),
+    event: z.string().optional(),
+    type: z.string().optional(),
+    session_id: z.string().optional(),
+    thread_id: z.string().optional(),
+    cwd: z.string().optional(),
+    tool_name: z.string().optional(),
+    tool_input: z.unknown().optional(),
+    message: z.string().optional(),
+    reason: z.string().optional(),
+    error: z.string().optional(),
+    notification_type: z.string().optional(),
+  })
+  .passthrough();
+
+export type CodexHookPayload = z.infer<typeof CodexHookPayloadSchema>;
+
+export interface CodexHookCallbackPayload {
+  readonly source: 'codex';
+  readonly hubSessionId: string | null;
+  readonly externalSessionId: string | null;
+  readonly cwd: string | null;
+  readonly eventName: string;
+  readonly payload: CodexHookPayload;
+  readonly ts: number;
+}
+
 const ShellHookPayloadSchema = z.object({
   command: z.string().min(1).max(2048),
   cwd: z.string().max(1024).optional(),
@@ -49,6 +79,7 @@ export class LocalHookServer {
   private readonly secret: string;
   private readonly onHook: (event: HookEventCallbackPayload) => void;
   private readonly onShellHook?: (event: ShellHookCallbackPayload) => void;
+  private readonly onCodexHook?: (event: CodexHookCallbackPayload) => void;
   private server: http.Server | null = null;
   private boundPort = 0;
 
@@ -56,10 +87,12 @@ export class LocalHookServer {
     readonly secret?: string;
     readonly onHook: (event: HookEventCallbackPayload) => void;
     readonly onShellHook?: (event: ShellHookCallbackPayload) => void;
+    readonly onCodexHook?: (event: CodexHookCallbackPayload) => void;
   }) {
     this.secret = options.secret ?? crypto.randomBytes(24).toString('hex');
     this.onHook = options.onHook;
     this.onShellHook = options.onShellHook;
+    this.onCodexHook = options.onCodexHook;
   }
 
   public getSecret(): string {
@@ -76,6 +109,10 @@ export class LocalHookServer {
 
   public getShellHookUrl(): string {
     return `http://127.0.0.1:${this.boundPort}/hooks/shell`;
+  }
+
+  public getCodexHookUrl(): string {
+    return `http://127.0.0.1:${this.boundPort}/hooks/codex`;
   }
 
   public async start(port = 0): Promise<number> {
@@ -108,7 +145,8 @@ export class LocalHookServer {
   private async handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const isClaudeHook = req.method === 'POST' && Boolean(req.url?.startsWith('/hooks/claude'));
     const isShellHook = req.method === 'POST' && Boolean(req.url?.startsWith('/hooks/shell'));
-    if (!isClaudeHook && !isShellHook) {
+    const isCodexHook = req.method === 'POST' && Boolean(req.url?.startsWith('/hooks/codex'));
+    if (!isClaudeHook && !isShellHook && !isCodexHook) {
       res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Not found' }));
       return;
     }
@@ -153,6 +191,28 @@ export class LocalHookServer {
         paneId: parsedShell.data.paneId ?? null,
         command: parsedShell.data.command,
         cwd: parsedShell.data.cwd ?? null,
+        ts: Date.now(),
+      });
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true }));
+      return;
+    }
+
+    if (isCodexHook) {
+      const parsedCodex = CodexHookPayloadSchema.safeParse(parsedJson);
+      if (!parsedCodex.success) {
+        res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Invalid codex hook payload' }));
+        return;
+      }
+      const data = parsedCodex.data;
+      const eventName =
+        data.hook_event_name ?? data.event_name ?? data.event ?? data.type ?? 'Unknown';
+      this.onCodexHook?.({
+        source: 'codex',
+        hubSessionId,
+        externalSessionId: data.session_id ?? data.thread_id ?? null,
+        cwd: data.cwd ?? null,
+        eventName,
+        payload: data,
         ts: Date.now(),
       });
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true }));

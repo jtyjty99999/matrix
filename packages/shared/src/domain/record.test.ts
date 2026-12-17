@@ -43,6 +43,18 @@ describe('terminal record domain helpers', () => {
     ).toBe("dsh --profile 'coder' --resume 'sess_abc123'");
   });
 
+  it('builds codex resume command with safe whitelisted args', () => {
+    const cmd = buildAgentResumeCommand({
+      agentKind: 'codex',
+      externalSessionId: '0196a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b',
+      agentProfile: null,
+      agentArgs: ['--model', 'gpt-5.1-codex', '--sandbox', 'workspace-write', '--search'],
+    });
+    expect(cmd).toBe(
+      "codex resume '0196a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b' --model 'gpt-5.1-codex' --sandbox 'workspace-write' --search",
+    );
+  });
+
   it('returns null resume command when externalSessionId is missing or non-agent kind', () => {
     expect(
       buildAgentResumeCommand({

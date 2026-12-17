@@ -228,6 +228,23 @@ Matrix correlates `dsh` panes to `$DSH_HOME/sessions/--<projectKey(cwd)>--/<sess
 - Incrementally decompresses concatenated Zstandard frames using Node's native `zlib.zstdDecompressSync`, with automatic retry and full-file fallback if a write is caught mid-frame.
 - Maps `turn/start`, `turn/end`, `user/message`, `assistant/message`, `text-chunks`, `reasoning-chunks`, `tool/call`, `tool/result`, `approval/asked`, `approval/decided`, and `session/title` into the unified Chat Console.
 
+### OpenAI Codex CLI (`codex`)
+Matrix detects `codex` panes via the process tree and incrementally tails `${CODEX_HOME:-~/.codex}/sessions/YYYY/MM/DD/rollout-<timestamp>-<uuid>.jsonl` (including zstd-compressed `.jsonl.zst`, partial/torn lines, and subagent/fork filtering):
+- Maps `response_item` user/assistant messages, `function_call` (`exec_command` / `shell` / `apply_patch` / MCP tools) and outputs, plus `event_msg` `token_count` usage into the Chat Console and `usage`; harness-injected text (`<environment_context>` etc.) is filtered out and secrets are redacted.
+- Surfaces `turn_context` `approval_policy` / `sandbox_policy` in session metadata; the Recovery Center generates `codex resume '<thread-id>'` for one-click continuation after reboot.
+- **Optional Codex Hooks**: Hub-launched sessions receive `AGENT_HUB_CODEX_HOOK_URL` and `AGENT_HUB_HOOK_SECRET`, and `node packages/cli/dist/index.js hook codex` forwards Codex hook JSON from stdin to the local `/hooks/codex` receiver. Opt in via `~/.codex/config.toml` (and trust it once in Codex `/hooks`):
+  ```toml
+  [features]
+  hooks = true
+
+  [[hooks.PermissionRequest]]
+  [[hooks.PermissionRequest.hooks]]
+  type = "command"
+  command = ["node", "/abs/path/matrix/packages/cli/dist/index.js", "hook", "codex"]
+  ```
+  This enables sub-second `waiting_approval` cards and `Stop` / `UserPromptSubmit` transitions; without hooks, timeline/tool/usage projection still works out of the box.
+- For a custom Codex home, pass `--codex-home <dir>` to `agent-node` or set `CODEX_HOME`.
+
 ### Generic CLI & Daemons
 For any arbitrary shell, test runner, or daemon, Matrix captures recent pane output via `tmux capture-pane`, strips ANSI sequences, tracks output motion (`running` vs `idle` vs `error` on pane exit), and gives you full interactive PTY control.
 

@@ -143,4 +143,38 @@ describe('command-tracker', () => {
     expect(claudeOpts.agentProfile).toBeUndefined();
     expect(claudeOpts.agentArgs).toEqual(['--model', 'claude-opus-5', '--permission-mode', 'plan']);
   });
+
+  it('extracts safe whitelisted CLI options for codex and drops secrets', () => {
+    const codexOpts = extractAgentCliOptions('codex', [
+      {
+        pid: 500,
+        ppid: 100,
+        comm: 'codex',
+        args: 'codex --model gpt-5.1-codex -s workspace-write -a on-request --profile work --search --api-key sk-secret-123456',
+      },
+    ]);
+    expect(codexOpts.agentProfile).toBe('work');
+    expect(codexOpts.agentArgs).toEqual([
+      '--model',
+      'gpt-5.1-codex',
+      '-s',
+      'workspace-write',
+      '-a',
+      'on-request',
+      '--profile',
+      'work',
+      '--search',
+    ]);
+
+    const noSecrets = extractAgentCliOptions('codex', [
+      {
+        pid: 501,
+        ppid: 100,
+        comm: 'node',
+        args: 'node codex --dangerously-bypass-approvals-and-sandbox --token=abc',
+      },
+    ]);
+    expect(noSecrets.agentArgs).toBeUndefined();
+    expect(noSecrets.agentProfile).toBeUndefined();
+  });
 });

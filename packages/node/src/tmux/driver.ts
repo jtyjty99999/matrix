@@ -373,6 +373,8 @@ export function resolvePresetCommand(agentKind: AgentKind, customCommand?: strin
       return 'claude';
     case 'dsh':
       return 'dsh --profile tui';
+    case 'codex':
+      return 'codex';
     case 'generic':
     case 'daemon':
       return null;

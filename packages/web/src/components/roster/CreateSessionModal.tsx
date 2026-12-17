@@ -33,6 +33,7 @@ const AGENT_PRESETS: ReadonlyArray<{
 }> = [
   { kind: 'claude', label: 'Claude Code', defaultCmd: 'claude' },
   { kind: 'dsh', label: 'DeepSeek Harness (dsh)', defaultCmd: 'dsh' },
+  { kind: 'codex', label: 'OpenAI Codex CLI', defaultCmd: 'codex' },
   { kind: 'generic', labelKey: 'create.presetGeneric', defaultCmd: '' },
   { kind: 'daemon', labelKey: 'create.presetDaemon', defaultCmd: '' },
 ];

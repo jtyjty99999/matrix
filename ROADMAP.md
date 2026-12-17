@@ -43,7 +43,7 @@ Built directly on top of Matrix Hub's append-only `EventBus` and `event_log`:
 
 ## v0.5 — Broad Ecosystem & Team Collaboration
 
-- **Additional Native Agent Adapters**: First-class structured adapters for **OpenAI Codex CLI**, **OpenCode**, **Gemini CLI**, and **Aider**, plus a documented Adapter Plugin SDK.
+- **Additional Native Agent Adapters**: First-class structured adapters for **OpenAI Codex CLI**, **OpenCode**, **Gemini CLI**, and **Aider**, plus a documented Adapter Plugin SDK. See the Codex adapter design in [`docs/roadmap/codex-adapter-design.md`](./docs/roadmap/codex-adapter-design.md) (rollout JSONL tailing, token usage, `codex resume` recovery, optional hooks bridge, and managed `codex app-server` mode).
 - **Multi-User RBAC & SSO**: Team roles (Owner / Operator / Viewer), OIDC / GitHub OAuth / Passkey (WebAuthn) login, and shared read-only session links for live pair-reviewing.
 - **Audit & Compliance**: Immutable session action audit trail, secret-redaction filters on transcripts and terminal snapshots, and optional mTLS for Hub ↔ Node tunnels.
 

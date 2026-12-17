@@ -8,6 +8,8 @@ export interface AdapterPollResult {
   readonly externalSessionId: string | null;
   readonly title: string | null;
   readonly permissionMode?: string;
+  readonly approvalPolicy?: string;
+  readonly sandboxPolicy?: string;
   readonly agentProfile?: string;
   readonly agentArgs?: readonly string[];
   readonly usage: TokenUsage | null;

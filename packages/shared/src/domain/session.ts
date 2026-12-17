@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const AgentKindSchema = z.enum(['claude', 'dsh', 'generic', 'daemon']);
+export const AgentKindSchema = z.enum(['claude', 'dsh', 'codex', 'generic', 'daemon']);
 export type AgentKind = z.infer<typeof AgentKindSchema>;
 
 export const SessionStatusSchema = z.enum([
@@ -46,6 +46,8 @@ export const SessionMetaSchema = z.object({
   lastRunningCommand: z.string().optional(),
   lastOutputSnapshot: z.string().optional(),
   agentProfile: z.string().optional(),
+  approvalPolicy: z.string().optional(),
+  sandboxPolicy: z.string().optional(),
   agentArgs: z.array(z.string()).optional(),
 });
 export type SessionMeta = z.infer<typeof SessionMetaSchema>;

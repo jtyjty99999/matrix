@@ -6,12 +6,15 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DiscoveredPane, TmuxDriver } from '../tmux/driver.js';
 import {
   LocalHookServer,
+  type CodexHookCallbackPayload,
   type HookEventCallbackPayload,
   type ShellHookCallbackPayload,
 } from '../hooks/hook-server.js';
 import { ClaudeAdapter, encodeClaudeProjectDir } from './claude-adapter.js';
+import { CodexAdapter, formatCodexPolicy, isCodexProcess } from './codex-adapter.js';
 import { DshAdapter, dshProjectDirName } from './dsh-adapter.js';
 import { GenericAdapter, stripAnsi } from './generic-adapter.js';
+import { locateLatestCodexRollout } from './codex-rollout.js';
 import { parsePsOutput, ProcessTree } from './proc-tree.js';
 
 type ZstdCompressFn = (input: Buffer) => Buffer;
@@ -276,18 +279,366 @@ describe('GenericAdapter', () => {
   });
 });
 
+describe('CodexAdapter', () => {
+  const threadId = '0196a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
+  const rolloutName = `rollout-2026-12-17T00-00-00-${threadId}.jsonl`;
+  let tmpDir: string;
+  let projectDir: string;
+  let rolloutPath: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-hub-codex-'));
+    projectDir = path.join(tmpDir, 'workspace');
+    const dayDir = path.join(tmpDir, 'sessions', '2026', '12', '17');
+    fs.mkdirSync(projectDir, { recursive: true });
+    fs.mkdirSync(dayDir, { recursive: true });
+    rolloutPath = path.join(dayDir, rolloutName);
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  function sessionMetaLine(overrides: Record<string, unknown> = {}): string {
+    return JSON.stringify({
+      timestamp: '2026-12-17T00:00:00.000Z',
+      type: 'session_meta',
+      payload: {
+        id: threadId,
+        cwd: projectDir,
+        originator: 'codex_cli_rs',
+        source: 'cli',
+        cli_version: '0.159.2',
+        git: { branch: 'feat/codex' },
+        ...overrides,
+      },
+    });
+  }
+
+  function coreLines(): string[] {
+    return [
+      sessionMetaLine(),
+      JSON.stringify({
+        timestamp: '2026-12-17T00:00:01.000Z',
+        type: 'turn_context',
+        payload: {
+          turn_id: 'turn-1',
+          cwd: projectDir,
+          model: 'gpt-5.1-codex',
+          approval_policy: 'on-request',
+          sandbox_policy: 'workspace-write',
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T00:00:02.000Z',
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: '<environment_context>\n  <cwd>x</cwd>\n</environment_context>' }],
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T00:00:03.000Z',
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'Fix failing tests' }],
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T00:00:04.000Z',
+        type: 'response_item',
+        payload: {
+          type: 'function_call',
+          name: 'exec_command',
+          arguments: JSON.stringify({ cmd: 'pnpm test' }),
+          call_id: 'call_1',
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T00:00:05.000Z',
+        type: 'response_item',
+        payload: {
+          type: 'function_call_output',
+          call_id: 'call_1',
+          output: JSON.stringify({
+            output: 'Chunk ID: abc\nWall time: 0.1 seconds\nOutput:\nall green\n',
+            metadata: { exit_code: 0 },
+          }),
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T00:00:06.000Z',
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: 'Tests pass now.' }],
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T00:00:07.000Z',
+        type: 'response_item',
+        payload: { type: 'reasoning', encrypted_content: 'encrypted-blob' },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T00:00:08.000Z',
+        type: 'event_msg',
+        payload: {
+          type: 'token_count',
+          info: {
+            last_token_usage: {
+              input_tokens: 100,
+              cached_input_tokens: 20,
+              output_tokens: 30,
+              reasoning_output_tokens: 5,
+              total_tokens: 155,
+            },
+          },
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T00:00:09.000Z',
+        type: 'event_msg',
+        payload: { type: 'task_started' },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T00:00:10.000Z',
+        type: 'event_msg',
+        payload: { type: 'task_complete' },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-17T00:00:11.000Z',
+        type: 'event_msg',
+        payload: { type: 'user_message', message: 'Fix failing tests' },
+      }),
+    ];
+  }
+
+  it('tails rollout JSONL, maps messages/tools/usage, dedupes event_msg, and completes on append', async () => {
+    fs.writeFileSync(rolloutPath, `${coreLines().join('\n')}\n`);
+    const adapter = new CodexAdapter({ codexHome: tmpDir });
+    const pane = makePane({ cwd: projectDir, agentKindHint: 'codex' });
+    const procs = [
+      {
+        pid: 500,
+        ppid: 1000,
+        comm: 'codex',
+        args: 'codex --model gpt-5.1-codex --sandbox workspace-write --search',
+      },
+    ];
+
+    const poll1 = await adapter.poll('sess-codex', pane, procs);
+    expect(poll1.matched).toBe(true);
+    expect(poll1.agentKind).toBe('codex');
+    expect(poll1.externalSessionId).toBe(threadId);
+    expect(poll1.title).toBe('Fix failing tests');
+    expect(poll1.permissionMode).toBe('approval=on-request · sandbox=workspace-write');
+    expect(poll1.approvalPolicy).toBe('on-request');
+    expect(poll1.sandboxPolicy).toBe('workspace-write');
+    expect(poll1.usage).toEqual({
+      inputTokens: 100,
+      outputTokens: 30,
+      cacheReadTokens: 20,
+      model: 'gpt-5.1-codex',
+    });
+    expect(poll1.agentArgs).toEqual(['--model', 'gpt-5.1-codex', '--sandbox', 'workspace-write', '--search']);
+    expect(poll1.newItems.map((i) => i.kind)).toEqual([
+      'user_message',
+      'tool_call',
+      'tool_call',
+      'assistant_text',
+      'usage_summary',
+    ]);
+    const doneTool = poll1.newItems[2];
+    expect(doneTool?.kind).toBe('tool_call');
+    if (doneTool?.kind === 'tool_call') {
+      expect(doneTool.status).toBe('done');
+      expect(doneTool.output).toContain('all green');
+      expect(doneTool.output).not.toContain('Chunk ID:');
+    }
+    expect(poll1.statusSignals.some((s) => s.type === 'work_started')).toBe(true);
+    expect(poll1.statusSignals.some((s) => s.type === 'work_finished')).toBe(true);
+    expect(adapter.getTimeline('sess-codex').map((i) => i.kind)).toEqual([
+      'user_message',
+      'tool_call',
+      'assistant_text',
+      'usage_summary',
+    ]);
+
+    // Partial trailing line is buffered until completed
+    const nextLine = JSON.stringify({
+      timestamp: '2026-12-17T00:00:12.000Z',
+      type: 'response_item',
+      payload: {
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'output_text', text: 'Second reply' }],
+      },
+    });
+    const cut = Math.floor(nextLine.length / 2);
+    fs.appendFileSync(rolloutPath, nextLine.slice(0, cut));
+    const pollPartial = await adapter.poll('sess-codex', pane, procs);
+    expect(pollPartial.newItems).toHaveLength(0);
+    fs.appendFileSync(rolloutPath, `${nextLine.slice(cut)}\n`);
+    const poll2 = await adapter.poll('sess-codex', pane, procs);
+    expect(poll2.newItems).toHaveLength(1);
+    expect(poll2.newItems[0]?.kind).toBe('assistant_text');
+    if (poll2.newItems[0]?.kind === 'assistant_text') {
+      expect(poll2.newItems[0].text).toBe('Second reply');
+    }
+  });
+
+  it('maps failed tool exits and redacts sensitive values in tool input/output', async () => {
+    fs.writeFileSync(rolloutPath, `${sessionMetaLine()}\n`);
+    fs.appendFileSync(
+      rolloutPath,
+      `${[
+        JSON.stringify({
+          timestamp: '2026-12-17T00:01:00.000Z',
+          type: 'response_item',
+          payload: {
+            type: 'function_call',
+            name: 'shell',
+            arguments: JSON.stringify({ cmd: 'echo OPENAI_API_KEY=sk-secret-1234567890' }),
+            call_id: 'call_fail',
+          },
+        }),
+        JSON.stringify({
+          timestamp: '2026-12-17T00:01:01.000Z',
+          type: 'response_item',
+          payload: {
+            type: 'function_call_output',
+            call_id: 'call_fail',
+            output: JSON.stringify({
+              output: 'Authorization: Bearer supersecret.token.abc',
+              metadata: { exit_code: 2 },
+            }),
+          },
+        }),
+      ].join('\n')}\n`,
+    );
+    const adapter = new CodexAdapter({ codexHome: tmpDir });
+    const pane = makePane({ cwd: projectDir, agentKindHint: 'codex' });
+    const poll = await adapter.poll('sess-codex', pane, []);
+    const call = poll.newItems[0];
+    expect(call?.kind).toBe('tool_call');
+    if (call?.kind === 'tool_call') {
+      expect(JSON.stringify(call.input)).not.toContain('sk-secret-1234567890');
+    }
+    const output = poll.newItems[1];
+    expect(output?.kind).toBe('tool_call');
+    if (output?.kind === 'tool_call') {
+      expect(output.status).toBe('error');
+      expect(output.output).not.toContain('supersecret.token.abc');
+    }
+  });
+
+  it('filters subagent/fork rollouts, matches cwd, and reads zstd-compressed rollouts', async () => {
+    fs.writeFileSync(rolloutPath, `${sessionMetaLine()}\n`);
+    const older = new Date(Date.now() - 60_000);
+    fs.utimesSync(rolloutPath, older, older);
+
+    const subDir = path.join(tmpDir, 'sessions', '2026', '12', '17');
+    const subPath = path.join(
+      subDir,
+      'rollout-2026-12-17T00-00-01-11111111-1111-7111-8111-111111111111.jsonl',
+    );
+    fs.writeFileSync(
+      subPath,
+      `${sessionMetaLine({
+        id: '11111111-1111-7111-8111-111111111111',
+        source: { subagent: 'worker' },
+        parent_thread_id: threadId,
+      })}\n`,
+    );
+    const newer = new Date(Date.now() + 5_000);
+    fs.utimesSync(subPath, newer, newer);
+
+    const located = locateLatestCodexRollout(tmpDir, projectDir);
+    expect(located?.sessionId).toBe(threadId);
+    expect(located?.filePath).toBe(rolloutPath);
+    expect(locateLatestCodexRollout(tmpDir, path.join(tmpDir, 'other-cwd'))).toBeNull();
+
+    // Replace with a zstd-compressed rollout
+    fs.rmSync(rolloutPath);
+    fs.rmSync(subPath);
+    const zstPath = `${rolloutPath}.zst`;
+    const frame1 = zstdCompressSync(
+      Buffer.from(
+        [
+          sessionMetaLine(),
+          JSON.stringify({
+            timestamp: '2026-12-17T00:02:00.000Z',
+            type: 'response_item',
+            payload: {
+              type: 'message',
+              role: 'user',
+              content: [{ type: 'input_text', text: 'Compressed prompt' }],
+            },
+          }),
+        ].join('\n') + '\n',
+        'utf8',
+      ),
+    );
+    fs.writeFileSync(zstPath, frame1);
+    const adapter = new CodexAdapter({ codexHome: tmpDir });
+    const pane = makePane({ cwd: projectDir, agentKindHint: 'codex' });
+    const poll1 = await adapter.poll('sess-zst', pane, []);
+    expect(poll1.title).toBe('Compressed prompt');
+    expect(poll1.newItems.map((i) => i.kind)).toContain('user_message');
+
+    // Torn trailing bytes must not crash the adapter
+    fs.appendFileSync(zstPath, Buffer.from([0x28, 0xb5, 0x2f, 0xfd, 0x00]));
+    expect((await adapter.poll('sess-zst', pane, [])).newItems).toHaveLength(0);
+
+    const frame2 = zstdCompressSync(
+      Buffer.from(
+        JSON.stringify({
+          timestamp: '2026-12-17T00:02:01.000Z',
+          type: 'response_item',
+          payload: {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'Compressed answer' }],
+          },
+        }) + '\n',
+        'utf8',
+      ),
+    );
+    fs.writeFileSync(zstPath, Buffer.concat([frame1, frame2]));
+    const poll2 = await adapter.poll('sess-zst', pane, []);
+    expect(poll2.newItems.map((i) => i.kind)).toEqual(['assistant_text']);
+  });
+
+  it('detects Codex processes and formats policy metadata', () => {
+    expect(isCodexProcess({ pid: 1, ppid: 0, comm: 'codex', args: 'codex' })).toBe(true);
+    expect(
+      isCodexProcess({ pid: 2, ppid: 0, comm: 'node', args: 'node /usr/lib/@openai/codex/bin/codex.js' }),
+    ).toBe(true);
+    expect(isCodexProcess({ pid: 3, ppid: 0, comm: 'zsh', args: 'zsh' })).toBe(false);
+    expect(formatCodexPolicy('never', null)).toBe('approval=never');
+    expect(formatCodexPolicy(null, null)).toBeUndefined();
+  });
+});
+
 describe('LocalHookServer', () => {
   let server: LocalHookServer;
   const received: HookEventCallbackPayload[] = [];
   const receivedShell: ShellHookCallbackPayload[] = [];
+  const receivedCodex: CodexHookCallbackPayload[] = [];
 
   beforeEach(async () => {
     received.length = 0;
     receivedShell.length = 0;
+    receivedCodex.length = 0;
     server = new LocalHookServer({
       secret: 'test-hook-secret',
       onHook: (ev) => received.push(ev),
       onShellHook: (ev) => receivedShell.push(ev),
+      onCodexHook: (ev) => receivedCodex.push(ev),
     });
     await server.start(0);
   });
@@ -337,5 +688,32 @@ describe('LocalHookServer', () => {
     expect(receivedShell[0]?.command).toBe('git status -s');
     expect(receivedShell[0]?.recordId).toBe('rec_abc');
     expect(receivedShell[0]?.hubSessionId).toBe('sess-99');
+
+    const resCodex = await fetch(`${server.getCodexHookUrl()}?sessionId=sess-codex`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-agent-hook-secret': 'test-hook-secret' },
+      body: JSON.stringify({
+        hook_event_name: 'PermissionRequest',
+        session_id: 'codex-thread-9',
+        cwd: '/tmp/repo',
+        tool_name: 'Bash',
+        reason: 'Allow codex command?',
+      }),
+    });
+    expect(resCodex.status).toBe(200);
+    expect(receivedCodex).toHaveLength(1);
+    expect(receivedCodex[0]?.eventName).toBe('PermissionRequest');
+    expect(receivedCodex[0]?.externalSessionId).toBe('codex-thread-9');
+    expect(receivedCodex[0]?.hubSessionId).toBe('sess-codex');
+    expect(receivedCodex[0]?.payload.tool_name).toBe('Bash');
+
+    const resCodexAlt = await fetch(server.getCodexHookUrl(), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-agent-hook-secret': 'test-hook-secret' },
+      body: JSON.stringify({ event_name: 'Stop', thread_id: 'codex-thread-9' }),
+    });
+    expect(resCodexAlt.status).toBe(200);
+    expect(receivedCodex[1]?.eventName).toBe('Stop');
+    expect(receivedCodex[1]?.externalSessionId).toBe('codex-thread-9');
   });
 });

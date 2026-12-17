@@ -123,6 +123,8 @@ export function getRecordDisplayTitle(record: TerminalRecord): string {
   );
 }
 
+const AGENT_KINDS: ReadonlySet<string> = new Set(['claude', 'dsh', 'codex']);
+
 export interface RecordFilterOptions {
   readonly query: string;
   readonly lifecycle: 'all' | 'recoverable' | 'live' | 'archived';
@@ -152,10 +154,10 @@ export function filterRecords(
     if (options.group !== 'all' && (rec.groupName ?? '') !== options.group) {
       return false;
     }
-    if (options.kindGroup === 'agents' && rec.agentKind !== 'claude' && rec.agentKind !== 'dsh') {
+    if (options.kindGroup === 'agents' && !AGENT_KINDS.has(rec.agentKind)) {
       return false;
     }
-    if (options.kindGroup === 'shells' && (rec.agentKind === 'claude' || rec.agentKind === 'dsh')) {
+    if (options.kindGroup === 'shells' && AGENT_KINDS.has(rec.agentKind)) {
       return false;
     }
     if (options.pinnedOnly && !rec.pinned) {

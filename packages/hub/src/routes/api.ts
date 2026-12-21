@@ -352,11 +352,7 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRoutesDeps): vo
     if (!existing) {
       throw new AppError('NOT_FOUND', `Session ${id} not found`);
     }
-    const conn = registry.getConnection(existing.nodeId);
-    const timeline = await conn.callRpc('sessions.timeline', {
-      sessionId: id,
-      limit: query.limit,
-    });
+    const timeline = await registry.getSessionTimeline(id, existing.nodeId, query.limit);
     return sendOk(reply, timeline);
   });
 

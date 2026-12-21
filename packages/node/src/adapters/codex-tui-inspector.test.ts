@@ -252,6 +252,67 @@ describe('CodexAdapter multi-cwd isolation, single capturePane, and 0.178 parsin
     );
     expect(usageTurn1.items).toHaveLength(1);
     expect(usageTurn2.items).toHaveLength(1);
+    expect(usageTurn1.items[0]?.id).toBe('codex:usage:turn:turn-1');
+    expect(usageTurn2.items[0]?.id).toBe('codex:usage:turn:turn-2');
     expect(usageTurn1.items[0]?.id).not.toBe(usageTurn2.items[0]?.id);
+
+    // Multiple usage updates inside the same turn share one stable ID so they update in place
+    const usageTurn2Step2 = parseCodexRolloutLine(
+      JSON.stringify({
+        timestamp: '2026-12-18T00:00:07.000Z',
+        type: 'token_usage_record',
+        payload: {
+          turn_id: 'turn-2',
+          model: 'gpt-6.3-astra',
+          usage: { input_tokens: 1500, cached_input_tokens: 700, output_tokens: 45 },
+        },
+      }),
+      state,
+    );
+    expect(usageTurn2Step2.items[0]?.id).toBe('codex:usage:turn:turn-2');
+
+    // Harness-injected <codex_internal_context> is filtered, while real user text alongside an
+    // injected <environment_context> block is preserved.
+    const internalRecovery = parseCodexRolloutLine(
+      JSON.stringify({
+        timestamp: '2026-12-18T00:00:08.000Z',
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          id: 'msg_daemon_recovery',
+          role: 'user',
+          content: [
+            {
+              type: 'input_text',
+              text: '<codex_internal_context source="daemon_recovery">\nThe server restarted',
+            },
+          ],
+        },
+      }),
+      state,
+    );
+    expect(internalRecovery.items).toHaveLength(0);
+
+    const mixedBlocks = parseCodexRolloutLine(
+      JSON.stringify({
+        timestamp: '2026-12-18T00:00:09.000Z',
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          id: 'msg_mixed_user',
+          role: 'user',
+          content: [
+            { type: 'input_text', text: '<environment_context><cwd>/work</cwd></environment_context>' },
+            { type: 'input_text', text: 'Real user prompt' },
+          ],
+        },
+      }),
+      state,
+    );
+    expect(mixedBlocks.items).toHaveLength(1);
+    expect(mixedBlocks.items[0]?.kind).toBe('user_message');
+    if (mixedBlocks.items[0]?.kind === 'user_message') {
+      expect(mixedBlocks.items[0].text).toBe('Real user prompt');
+    }
   });
 });

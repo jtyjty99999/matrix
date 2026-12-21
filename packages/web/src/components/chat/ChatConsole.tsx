@@ -17,6 +17,9 @@ import { formatRelativeTime, renderSafeMarkdown } from '../../utils/format.js';
 interface ChatConsoleProps {
   readonly session: SessionSummary;
   readonly items: readonly TimelineItem[];
+  readonly loading?: boolean;
+  readonly loadError?: string | null;
+  readonly onRetryLoad?: () => void;
   readonly draftPrefill?: string;
   readonly onConsumePrefill?: () => void;
   readonly onSendInput: (text: string) => Promise<void>;
@@ -61,6 +64,9 @@ function CollapsibleCard({
 export function ChatConsole({
   session,
   items,
+  loading = false,
+  loadError = null,
+  onRetryLoad,
   draftPrefill,
   onConsumePrefill,
   onSendInput,
@@ -142,7 +148,33 @@ export function ChatConsole({
 
       {/* Timeline Stream */}
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
-        {items.length === 0 ? (
+        {items.length === 0 && loading ? (
+          <div
+            data-testid="chat-loading"
+            className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-slate-400"
+          >
+            <div className="h-5 w-5 animate-spin rounded-full border-2 border-slate-700 border-t-sky-400" />
+            <p>{t('chat.loadingHistory')}</p>
+          </div>
+        ) : items.length === 0 && loadError ? (
+          <div
+            data-testid="chat-load-error"
+            className="flex h-full flex-col items-center justify-center gap-2.5 text-center text-xs text-rose-300"
+          >
+            <p>{t('chat.loadFailed')}</p>
+            <p className="max-w-sm text-[11px] text-slate-400">{loadError}</p>
+            {onRetryLoad && (
+              <button
+                type="button"
+                onClick={onRetryLoad}
+                data-testid="chat-retry-load"
+                className="rounded-lg border border-slate-700 bg-slate-800/70 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-500/50 hover:text-sky-300"
+              >
+                {t('chat.retry')}
+              </button>
+            )}
+          </div>
+        ) : items.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-center text-xs text-slate-500">
             <p className="text-sm font-medium text-slate-300">{t('chat.emptyTitle')}</p>
             <p className="mt-1 max-w-sm">

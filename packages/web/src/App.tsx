@@ -11,7 +11,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
-  mergeTimelineItems,
   type BatchRestoreInput,
   type BrowserServerEvent,
   type CreateSessionInput,
@@ -43,6 +42,10 @@ import { useNativeShell } from './native/useNativeShell.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { usePreferences } from './preferences/context.js';
 import { getDisplayTitle } from './utils/format.js';
+import {
+  createOptimisticUserMessage,
+  mergeTimelineWithOptimistic,
+} from './utils/optimistic-timeline.js';
 
 type WorkspaceTab = 'chat' | 'terminal' | 'review';
 
@@ -56,6 +59,9 @@ export function App() {
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('chat');
   const [timelineBySession, setTimelineBySession] = useState<Record<string, TimelineItem[]>>({});
+  const [timelineLoading, setTimelineLoading] = useState(false);
+  const [timelineError, setTimelineError] = useState<string | null>(null);
+  const [timelineReloadSeq, setTimelineReloadSeq] = useState(0);
   const [wsConnected, setWsConnected] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createInitialValues, setCreateInitialValues] =
@@ -210,7 +216,10 @@ export function App() {
         case 'timeline.append':
           setTimelineBySession((prev) => ({
             ...prev,
-            [event.sessionId]: mergeTimelineItems(prev[event.sessionId] ?? [], event.items),
+            [event.sessionId]: mergeTimelineWithOptimistic(
+              prev[event.sessionId] ?? [],
+              event.items,
+            ),
           }));
           break;
         case 'records.updated':
@@ -242,23 +251,38 @@ export function App() {
   useEffect(() => {
     wsRef.current?.subscribeSession(selectedSessionId);
     if (!selectedSessionId) {
+      setTimelineLoading(false);
+      setTimelineError(null);
       return;
     }
     let cancelled = false;
+    setTimelineLoading(true);
+    setTimelineError(null);
     void apiClient
       .getTimeline(selectedSessionId)
       .then((res) => {
         if (!cancelled) {
-          setTimelineBySession((prev) => ({ ...prev, [selectedSessionId]: res.items }));
+          setTimelineBySession((prev) => ({
+            ...prev,
+            [selectedSessionId]: mergeTimelineWithOptimistic(
+              prev[selectedSessionId] ?? [],
+              res.items,
+              true,
+            ),
+          }));
+          setTimelineLoading(false);
         }
       })
-      .catch(() => {
-        // Session may be offline
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setTimelineLoading(false);
+          setTimelineError(err instanceof Error ? err.message : 'Unable to reach node');
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [selectedSessionId]);
+  }, [selectedSessionId, timelineReloadSeq]);
 
   const selectedSession = useMemo(
     () => sessions.find((s) => s.id === selectedSessionId) ?? null,
@@ -341,7 +365,13 @@ export function App() {
     if (!selectedSession) {
       return;
     }
-    await apiClient.sendInput(selectedSession.id, text, true);
+    const targetSessionId = selectedSession.id;
+    await apiClient.sendInput(targetSessionId, text, true);
+    const optimistic = createOptimisticUserMessage(text);
+    setTimelineBySession((prev) => ({
+      ...prev,
+      [targetSessionId]: mergeTimelineWithOptimistic(prev[targetSessionId] ?? [], [optimistic]),
+    }));
   };
 
   const handleSendAction = async (action: SessionAction): Promise<void> => {
@@ -585,6 +615,9 @@ export function App() {
                 <ChatConsole
                   session={selectedSession}
                   items={timelineBySession[selectedSession.id] ?? []}
+                  loading={timelineLoading}
+                  loadError={timelineError}
+                  onRetryLoad={() => setTimelineReloadSeq((n) => n + 1)}
                   draftPrefill={draftPrefill}
                   onConsumePrefill={() => setDraftPrefill(undefined)}
                   onSendInput={handleSendInput}

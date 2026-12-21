@@ -99,4 +99,33 @@ describe('ChatConsole', () => {
     });
     expect(input.value).toBe('Please continue');
   });
+
+  it('shows loading spinner and retry button when history is loading or failed', () => {
+    const onRetry = vi.fn();
+    const { rerender } = render(
+      <ChatConsole
+        session={baseSession}
+        items={[]}
+        loading
+        onSendInput={vi.fn().mockResolvedValue(undefined)}
+        onSendAction={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+    expect(screen.getByTestId('chat-loading')).toBeTruthy();
+
+    rerender(
+      <ChatConsole
+        session={baseSession}
+        items={[]}
+        loading={false}
+        loadError="Node macmini is offline"
+        onRetryLoad={onRetry}
+        onSendInput={vi.fn().mockResolvedValue(undefined)}
+        onSendAction={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+    expect(screen.getByTestId('chat-load-error').textContent).toContain('Node macmini is offline');
+    fireEvent.click(screen.getByTestId('chat-retry-load'));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
 });

@@ -96,6 +96,9 @@ export class WsNodeClient {
       headers: {
         authorization: `Bearer ${this.options.nodeId}:${this.options.token}`,
       },
+      perMessageDeflate: {
+        threshold: 1024,
+      },
     });
     this.ws = ws;
 

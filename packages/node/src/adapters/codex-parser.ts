@@ -144,12 +144,30 @@ const INJECTED_USER_PREFIXES = [
   '<permissions',
   '<collaboration_mode>',
   '<turn_aborted>',
+  '<codex_internal_context',
   '# AGENTS.md instructions',
 ];
 
 function isInjectedUserMessage(text: string): boolean {
   const trimmed = text.trimStart();
   return INJECTED_USER_PREFIXES.some((prefix) => trimmed.startsWith(prefix));
+}
+
+function extractRealUserText(content: unknown): string {
+  if (typeof content === 'string') {
+    return isInjectedUserMessage(content) ? '' : content;
+  }
+  if (!Array.isArray(content)) {
+    return '';
+  }
+  const parts: string[] = [];
+  for (const part of content) {
+    const chunk = extractMessageText([part]);
+    if (chunk.trim() && !isInjectedUserMessage(chunk)) {
+      parts.push(chunk);
+    }
+  }
+  return parts.join('\n');
 }
 
 function stringifyPolicy(value: unknown): string | null {
@@ -211,16 +229,16 @@ function handleMessageItem(
   if (role !== 'user' && role !== 'assistant') {
     return { items: [] };
   }
-  const text = extractMessageText(payload['content']);
+  const text =
+    role === 'user'
+      ? extractRealUserText(payload['content'])
+      : extractMessageText(payload['content']);
   if (!text.trim()) {
     return { items: [] };
   }
   const msgId = asString(payload['id']);
   const id = msgId ? `codex:${role}:${msgId}` : `codex:${role}:${hashText(line)}`;
   if (role === 'user') {
-    if (isInjectedUserMessage(text)) {
-      return { items: [] };
-    }
     if (!state.title) {
       state.title = toTitle(text);
     }
@@ -338,10 +356,13 @@ function buildUsageParseResult(
     return { items: [] };
   }
   state.lastUsageKey = usageKey;
+  // Keep one updating usage_summary per turn (merged by ID) instead of flooding
+  // the timeline with dozens of per-tool-step usage rows inside a single turn.
+  const usageId = scope ? `codex:usage:turn:${scope}` : `codex:usage:${hashText(usageKey)}`;
   return {
     items: [
       {
-        id: `codex:usage:${hashText(usageKey)}`,
+        id: usageId,
         ts,
         kind: 'usage_summary',
         inputTokens,

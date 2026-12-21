@@ -14,11 +14,13 @@ import {
   type NodeWireMessage,
   type SessionSummary,
   type StreamOpenParams,
+  type TimelineItem,
 } from '@agent-hub/shared';
 import type { HubDatabase, NodeRecord } from '../db/database.js';
 import type { HubEventBus } from '../events/event-bus.js';
 import type { TerminalLedgerService } from '../records/ledger.js';
 import { sha256Hex, timingSafeEqualStr } from '../security/auth.js';
+import { TimelineCache, type TimelineSlice } from './timeline-cache.js';
 
 export interface StreamConsumer {
   onMeta?(meta: StreamMetaPayload): void;
@@ -325,6 +327,7 @@ export class NodeRegistry {
   private readonly ledger: TerminalLedgerService | null;
   private readonly connections = new Map<string, NodeConnection>();
   private readonly portsByNode = new Map<string, DiscoveredPort[]>();
+  private readonly timelineCache = new TimelineCache();
   private nextStreamId = 1;
 
   public constructor(db: HubDatabase, eventBus: HubEventBus, ledger?: TerminalLedgerService) {
@@ -435,6 +438,7 @@ export class NodeRegistry {
     if (prev) {
       prev.disconnect();
     }
+    this.timelineCache.evictNode(nodeId);
     const now = Date.now();
     this.db.setNodeStatus(nodeId, 'online', now);
     const conn = new WsNodeConnection({
@@ -453,6 +457,7 @@ export class NodeRegistry {
       onClose: (id) => {
         if (this.connections.get(id) === conn) {
           this.connections.delete(id);
+          this.timelineCache.evictNode(id);
           const ts = Date.now();
           this.db.setNodeStatus(id, 'offline', ts);
           this.db.markNodeSessionsOffline(id, ts);
@@ -471,6 +476,20 @@ export class NodeRegistry {
       nodeId,
       payload: { nodeId, status: 'online', lastSeenAt: now },
     });
+  }
+
+  public async getSessionTimeline(
+    sessionId: string,
+    nodeId: string,
+    limit = 200,
+  ): Promise<TimelineSlice> {
+    const conn = this.getConnection(nodeId);
+    return this.timelineCache.getOrFetch(sessionId, nodeId, limit, (fetchLimit) =>
+      conn.callRpc<{ readonly items: readonly TimelineItem[] }>('sessions.timeline', {
+        sessionId,
+        limit: fetchLimit,
+      }),
+    );
   }
 
   public getConnection(nodeId: string): NodeConnection {
@@ -578,6 +597,7 @@ export class NodeRegistry {
       }
 
       case 'session.removed':
+        this.timelineCache.evictSession(event.sessionId);
         this.db.deleteSession(event.sessionId);
         this.ledger?.markSessionRemoved(nodeId, event.sessionId, now);
         this.eventBus.publish({
@@ -589,6 +609,7 @@ export class NodeRegistry {
         break;
 
       case 'timeline.append':
+        this.timelineCache.append(event.sessionId, nodeId, event.items);
         this.eventBus.publish({
           topic: 'timeline.append',
           nodeId,

@@ -4,6 +4,30 @@ All notable changes to **Matrix (Agent Hub)** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Terminal Ledger & Post-Reboot On-Demand Recovery**: Window-level `terminal_records` SQLite ledger (migration v2) capturing `cwd`, Git branch, command history (process tree + optional `preexec` shell hook with credential redaction), output snapshots, listening ports, and one-click `claude --resume` / `dsh --resume` / `codex resume` recovery (single & batch).
+- **Web Remote Node Pairing & Tailscale Support**: One-click remote node pairing credential generator and token rotation (`POST /api/nodes/:nodeId/rotate-token`) in **Connected Machines (Nodes)** with auto-detected Tailscale/LAN Hub addresses and copyable foreground/`.env` background `agent-node` startup commands.
+- **Native OpenAI Codex CLI Adapter (`@agent-hub/node`)**: Process detection, rollout JSONL/zstd tailing (`${CODEX_HOME:-~/.codex}/sessions/**`), codex-cli `0.178` format support (`thread_settings_applied`, `token_usage_record`, array `input_text` tool outputs), TUI `Reconnecting` & sandbox escalation approval prompt detection, optional `/hooks/codex` + `agent-hub hook codex` forwarding, and `codex resume` recovery.
+- **Target-Node Directory Picker**: `GET /api/nodes/:nodeId/fs/dirs` + `fs.dirs` Node RPC (bounded to `$HOME` / `--browse-root` by default) and `DirectoryPickerModal` in Create Session modal.
+- **Capacitor Mobile App (`@agent-hub/mobile`)**: iOS (SPM) & Android hybrid shell with QR scan pairing (`matrix://pair` & existing desktop QR), Tailscale-first QR selection, saved Hubs list, safe-area/dvh layout, Android back button & theme-synced status bar, plus GitHub Actions CI workflow (`.github/workflows/mobile.yml`).
+- **Hub Timeline Warm Cache & WebSocket Compression**: In-memory Hub `TimelineCache` (seeded on first fetch, incrementally updated via `timeline.append`, invalidated on node reconnect/removal) and `perMessageDeflate` (threshold 1 KiB) on Hub ↔ Node WebSockets, reducing remote Tailscale DERP session switching from ~6–8s to <20ms.
+- **Chat Console UX**: Optimistic user-message echo on send (auto-deduplicated once real transcript arrives), loading spinner, and error retry state while fetching remote history.
+- **Roadmap & Architecture Reviews**: Saved technical design proposals for pluggable Rex backend, local Desktop App with floating summon orb, Mobile App, Codex adapter, and the `2026-12-18` code review & refactor log.
+
+### Fixed
+- **Codex Adapter Reliability**:
+  - Bottom-anchored sandbox approval prompt detection with ANSI stripping, restart recovery without requiring prior `activeWork`, and 6s post-approval debounce preventing stale scrollback false positives and duplicate approval cards.
+  - Scoped `isRolloutOwner` strictly by normalized `cwd` so unbound Codex sessions in different directories never block each other.
+  - Unwrapped nested JSON + ANSI sequences in Codex 0.178 array tool outputs, capped Codex tool output/input sizes to match Claude/DSH (`4,000` / `2,000` chars), filtered `<codex_internal_context>` per content block, and collapsed per-step `usage_summary` to one updating item per turn.
+  - Added bounded `(mtimeMs, size)` cache for rollout `session_meta` headers and unified single `capturePane` per Codex poll tick.
+  - Auto-upgraded `generic` tmux sessions when a real agent process (`claude`/`dsh`/`codex`) is detected; bracketed-paste (`paste-buffer -p`) for CJK/non-ASCII/multiline tmux input.
+- **Mobile & Web Fixes**:
+  - Eliminated cold-start `matrix://pair` deep-link redirect loop in `useNativeShell`, intercepted cross-origin external links so the Capacitor native bridge is never exposed to third-party origins, and removed static `@capacitor/barcode-scanner` import from the main Web bundle (`1,211 kB` → `864 kB`).
+  - Added `/api/health` probe + native Preferences `HubStore` persistence when scanning from inside the web view, cleared stale `cwd` when switching target node in `CreateSessionModal`, and fixed relative workspace links/assets in `FilesTab`.
+- **Module Refactoring**: Extracted `runtime-rpc.ts`, `hooks/hook-router.ts`, `codex-tui-inspector.ts`, `codex-sanitize.ts`, and split `adapters.test.ts` so all production modules stay under the 800-line ceiling.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added

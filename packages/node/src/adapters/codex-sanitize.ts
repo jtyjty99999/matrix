@@ -2,9 +2,9 @@ import crypto from 'node:crypto';
 import { redactSensitiveText } from '@agent-hub/shared';
 import { stripAnsi } from './generic-adapter.js';
 
-export const MAX_CODEX_TOOL_OUTPUT_CHARS = 32_000;
+export const MAX_CODEX_TOOL_OUTPUT_CHARS = 4_000;
 const MAX_SANITIZE_DEPTH = 4;
-const MAX_SANITIZE_STRING = 8_000;
+const MAX_SANITIZE_STRING = 2_000;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

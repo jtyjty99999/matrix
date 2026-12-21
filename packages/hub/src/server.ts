@@ -73,6 +73,9 @@ export async function createHubServer(options: CreateHubServerOptions): Promise<
   await app.register(fastifyWebsocket, {
     options: {
       maxPayload: 2 * 1024 * 1024,
+      perMessageDeflate: {
+        threshold: 1024,
+      },
     },
   });
 

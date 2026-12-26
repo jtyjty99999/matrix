@@ -1,6 +1,6 @@
 # 设计方案：可插拔终端后端与 Rex 支持（Pluggable Session Backends & Rex Driver）
 
-> **状态**：Roadmap 规划中（Proposed / Deferred）  
+> **状态**：Phase 0 & Phase 1 已实现（`SessionBackendDriver` / `TerminalStreamDriver` 抽象、`RexDriver` 对接 Rex 1.0.1 API rev 31、`RexTerminalStreamDriver` VT 实时渲染、`CompositeBackendDriver` 支持 `--backend auto|tmux|rex|all`）；Phase 2 原生 `data.connect` Socket 流待演进  
 > **目标版本**：`v0.2+`  
 > **背景**：有用户反馈希望不强依赖 `tmux`，尝试基于 **Rex**（Superlogical 基于 `libghostty` 打造的持久化终端与会话服务端）作为 Matrix 的底层会话容器。本方案定义 `@agent-hub/node` 的可插拔后端抽象与 `RexDriver` 分阶段落地路径。
 

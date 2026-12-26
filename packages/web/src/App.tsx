@@ -347,7 +347,11 @@ export function App() {
   };
 
   const handleAdoptSession = async (session: SessionSummary): Promise<void> => {
-    await apiClient.adoptSession(session.nodeId, session.tmuxSessionId, session.agentKind);
+    const target =
+      session.meta.backend === 'rex'
+        ? (session.meta.paneId ?? session.tmuxSessionId)
+        : session.tmuxSessionId;
+    await apiClient.adoptSession(session.nodeId, target, session.agentKind);
     await loadInitialData();
   };
 
@@ -539,7 +543,8 @@ export function App() {
                     )}
                   </div>
                   <div className="truncate font-mono text-[11px] text-slate-500">
-                    {selectedSession.nodeId} · tmux:{selectedSession.tmuxName}
+                    {selectedSession.nodeId} · {selectedSession.meta.backend ?? 'tmux'}:
+                    {selectedSession.tmuxName}
                     {selectedSession.meta.windowName &&
                     selectedSession.meta.windowName !== selectedSession.tmuxName
                       ? `:${selectedSession.meta.windowName}`
@@ -625,7 +630,17 @@ export function App() {
                 />
               </div>
               <div className={activeTab === 'terminal' ? 'h-full' : 'hidden'}>
-                <WebTerminal sessionId={selectedSession.id} active={activeTab === 'terminal'} />
+                <WebTerminal
+                  sessionId={selectedSession.id}
+                  active={activeTab === 'terminal'}
+                  backend={selectedSession.meta.backend}
+                  terminalMode={selectedSession.meta.terminalMode}
+                  onFocusInApp={
+                    selectedSession.meta.backend === 'rex'
+                      ? () => void handleSendAction({ kind: 'focus' })
+                      : undefined
+                  }
+                />
               </div>
               <div className={activeTab === 'review' ? 'h-full' : 'hidden'}>
                 <ReviewPanel

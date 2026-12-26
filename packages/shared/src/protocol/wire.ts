@@ -111,8 +111,10 @@ export type NodeEvent = z.infer<typeof NodeEventSchema>;
 export const StreamOpenParamsSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('pty'),
+    backend: z.enum(['tmux', 'rex']).optional(),
     tmuxSessionId: z.string().min(1),
     tmuxWindowId: z.string().min(1).optional(),
+    paneId: z.string().min(1).optional(),
     cols: z.number().int().min(20).max(400),
     rows: z.number().int().min(5).max(150),
   }),

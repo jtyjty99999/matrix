@@ -97,8 +97,10 @@ export class BrowserWsHub {
       streamId,
       {
         kind: 'pty',
+        backend: session.meta.backend,
         tmuxSessionId: session.tmuxSessionId,
         tmuxWindowId: session.meta.windowId,
+        paneId: session.meta.paneId,
         cols: Math.max(20, Math.min(400, cols)),
         rows: Math.max(5, Math.min(150, rows)),
       },

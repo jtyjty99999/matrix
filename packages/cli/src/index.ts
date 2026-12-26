@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHubServer, HubDatabase, HubEventBus, NodeRegistry } from '@agent-hub/hub';
-import { NodeRuntime, WsNodeClient } from '@agent-hub/node';
+import { NodeRuntime, WsNodeClient, type BackendMode } from '@agent-hub/node';
 import { toErrorMessage } from '@agent-hub/shared';
 import { getDefaultDataDir, loadHubConfig, saveHubConfig } from './config.js';
 
@@ -50,6 +50,17 @@ function findWebDistDir(): string | undefined {
   return candidates.find((p) => fs.existsSync(path.join(p, 'index.html')));
 }
 
+function parseBackendMode(raw: unknown): BackendMode {
+  const val =
+    typeof raw === 'string'
+      ? raw.trim().toLowerCase()
+      : (process.env['AGENT_HUB_BACKEND'] ?? 'auto').trim().toLowerCase();
+  if (val === 'tmux' || val === 'rex' || val === 'auto' || val === 'all') {
+    return val;
+  }
+  throw new Error(`Invalid --backend "${val}". Expected one of: auto, tmux, rex, all`);
+}
+
 function printHelp(): void {
   writeOut(
     [
@@ -57,9 +68,9 @@ function printHelp(): void {
       '',
       'Usage:',
       '  agent-hub init [--username admin] [--password <pass>] [--data-dir <dir>]',
-      '  agent-hub hub start [--host 127.0.0.1] [--port 7777] [--no-local-node] [--secure-cookies]',
+      '  agent-hub hub start [--host 127.0.0.1] [--port 7777] [--backend auto|tmux|rex|all] [--rex-server <endpoint>] [--no-local-node] [--secure-cookies]',
       '  agent-hub node pair --name <node-name> [--data-dir <dir>]',
-      '  agent-hub node start --hub <wss://host/ws/node> --node-id <id> --token <token> [--name <name>] [--codex-home <dir>]',
+      '  agent-hub node start --hub <wss://host/ws/node> --node-id <id> --token <token> [--name <name>] [--backend auto|tmux|rex|all] [--rex-server <endpoint>] [--codex-home <dir>]',
       '  agent-hub hook codex   (reads Codex hook JSON from stdin and forwards to the local Node hook receiver)',
     ].join('\n'),
   );
@@ -122,6 +133,11 @@ async function runHubStart(flags: Record<string, string | boolean>): Promise<voi
   const dbPath = path.join(dataDir, 'hub.sqlite');
   const bootstrapUser = process.env['AGENT_HUB_ADMIN_USER'];
   const bootstrapPass = process.env['AGENT_HUB_ADMIN_PASSWORD'];
+  const backend = parseBackendMode(flags['backend']);
+  const socketName = typeof flags['tmux-socket'] === 'string' ? flags['tmux-socket'] : undefined;
+  const rexServer =
+    typeof flags['rex-server'] === 'string' ? flags['rex-server'] : process.env['REX_SERVER'];
+  const rexBin = typeof flags['rex-bin'] === 'string' ? flags['rex-bin'] : undefined;
 
   const hub = await createHubServer({
     dbPath,
@@ -135,6 +151,10 @@ async function runHubStart(flags: Record<string, string | boolean>): Promise<voi
           nodeId: 'local',
           nodeName: os.hostname(),
           hubUrl: `http://${host}:${port}`,
+          backend,
+          socketName,
+          rexServer,
+          rexBin,
         }
       : undefined,
     logger: flags['verbose'] === true,
@@ -147,7 +167,9 @@ async function runHubStart(flags: Record<string, string | boolean>): Promise<voi
   }
 
   const address = await hub.start(host, port);
-  writeOut(`Agent Hub listening at ${address} (localNode=${withLocalNode ? 'enabled' : 'disabled'})`);
+  writeOut(
+    `Agent Hub listening at ${address} (localNode=${withLocalNode ? backend : 'disabled'})`,
+  );
 
   const shutdown = async (): Promise<void> => {
     writeOut('Shutting down Agent Hub...');
@@ -190,7 +212,11 @@ async function runNodeStart(flags: Record<string, string | boolean>): Promise<vo
   const token =
     typeof flags['token'] === 'string' ? flags['token'] : (process.env['AGENT_NODE_TOKEN'] ?? '');
   const name = typeof flags['name'] === 'string' ? flags['name'] : os.hostname();
+  const backend = parseBackendMode(flags['backend']);
   const socketName = typeof flags['tmux-socket'] === 'string' ? flags['tmux-socket'] : undefined;
+  const rexServer =
+    typeof flags['rex-server'] === 'string' ? flags['rex-server'] : process.env['REX_SERVER'];
+  const rexBin = typeof flags['rex-bin'] === 'string' ? flags['rex-bin'] : undefined;
   const codexHome = typeof flags['codex-home'] === 'string' ? flags['codex-home'] : undefined;
   const browseRootRaw =
     typeof flags['browse-root'] === 'string'
@@ -211,7 +237,10 @@ async function runNodeStart(flags: Record<string, string | boolean>): Promise<vo
     nodeId,
     nodeName: name,
     hubUrl: hubWsUrl,
+    backend,
     socketName,
+    rexServer,
+    rexBin,
     codexHome,
     browseRoots,
   });

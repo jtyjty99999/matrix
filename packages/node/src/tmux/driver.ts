@@ -2,8 +2,10 @@ import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { AgentKind, CreateSessionInput } from '@agent-hub/shared';
+import type { AgentKind, CreateSessionInput, SessionBackendKind } from '@agent-hub/shared';
 import { AppError } from '@agent-hub/shared';
+import type { BackendCapabilities, SessionBackendDriver } from '../backend/types.js';
+import { createGitWorktree } from '../backend/worktree.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -39,6 +41,7 @@ const LIST_PANES_FORMAT = [
 ].join(FIELD_SEP);
 
 export interface DiscoveredPane {
+  readonly backend?: SessionBackendKind;
   readonly tmuxSessionId: string;
   readonly tmuxName: string;
   readonly sessionCreatedSec: number;
@@ -58,6 +61,9 @@ export interface DiscoveredPane {
   readonly paneTitle: string;
   readonly recordIdHint: string | null;
   readonly windowCreatedAtMs?: number | null;
+  readonly nativeProgramState?: 'working' | 'blocked' | 'done' | 'idle' | 'error';
+  readonly nativeAppHint?: string;
+  readonly nativeResumeCommand?: string;
 }
 
 export interface CreatedTmuxWindow {
@@ -76,7 +82,17 @@ export interface TmuxDriverOptions {
   readonly tmuxBin?: string;
 }
 
-export class TmuxDriver {
+export class TmuxDriver implements SessionBackendDriver {
+  public readonly kind = 'tmux' as const;
+  public readonly capabilities: BackendCapabilities = {
+    interactivePty: 'native',
+    unitGranularity: 'window',
+    nativeEvents: false,
+    nativeProcessState: false,
+    nativeResumeRecords: false,
+    nativeFocus: false,
+  };
+
   private readonly socketName?: string;
   private readonly tmuxBin: string;
 
@@ -430,35 +446,6 @@ export function resolvePresetCommand(agentKind: AgentKind, customCommand?: strin
     case 'daemon':
       return null;
   }
-}
-
-async function createGitWorktree(
-  repoDir: string,
-  worktree: { readonly branch: string; readonly baseRef?: string; readonly directory?: string },
-): Promise<string> {
-  let repoRoot: string;
-  try {
-    const { stdout } = await execFileAsync('git', ['-C', repoDir, 'rev-parse', '--show-toplevel']);
-    repoRoot = stdout.trim();
-  } catch {
-    throw new AppError('BAD_REQUEST', `Not a git repository: ${repoDir}`);
-  }
-
-  const sanitizedSlug = worktree.branch.replace(/[^A-Za-z0-9._-]/g, '-');
-  const destDir = worktree.directory
-    ? path.resolve(repoDir, worktree.directory)
-    : path.join(path.dirname(repoRoot), `${path.basename(repoRoot)}-wt-${sanitizedSlug}`);
-
-  const args = ['-C', repoRoot, 'worktree', 'add', '-b', worktree.branch, destDir];
-  if (worktree.baseRef) {
-    args.push(worktree.baseRef);
-  }
-  try {
-    await execFileAsync('git', args);
-  } catch (error: unknown) {
-    throw new AppError('BAD_REQUEST', `git worktree add failed: ${getStderr(error) || String(error)}`);
-  }
-  return destDir;
 }
 
 function isNoServerError(stderr: string): boolean {

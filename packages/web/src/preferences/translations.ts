@@ -209,7 +209,9 @@ export const TRANSLATIONS = {
     'terminal.connected': 'connected',
     'terminal.disconnected': 'disconnected',
     'terminal.reattach': 'Reattach',
-    'terminal.reattachTitle': 'Reattach to tmux',
+    'terminal.reattachTitle': 'Reattach to terminal',
+    'terminal.rexMode': 'Rex VT',
+    'terminal.focusRex': 'Focus in Rex',
 
     'review.diff': 'Changed Files',
     'review.files': 'File Explorer',
@@ -478,7 +480,9 @@ export const TRANSLATIONS = {
     'terminal.connected': '已连接',
     'terminal.disconnected': '已断开',
     'terminal.reattach': '重连',
-    'terminal.reattachTitle': '重新挂载到 tmux',
+    'terminal.reattachTitle': '重新挂载终端',
+    'terminal.rexMode': 'Rex VT',
+    'terminal.focusRex': '在 Rex 中聚焦',
 
     'review.diff': '变更文件',
     'review.files': '文件浏览',

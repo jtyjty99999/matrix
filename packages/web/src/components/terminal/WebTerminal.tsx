@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
-import { RefreshCw } from 'lucide-react';
+import { ExternalLink, RefreshCw } from 'lucide-react';
+import type { SessionBackendKind, TerminalMode } from '@agent-hub/shared';
 import { apiClient, buildWsUrl } from '../../api/client.js';
 import { usePreferences } from '../../preferences/context.js';
 import type { TranslationKey } from '../../preferences/translations.js';
@@ -9,6 +10,9 @@ import type { TranslationKey } from '../../preferences/translations.js';
 interface WebTerminalProps {
   readonly sessionId: string;
   readonly active: boolean;
+  readonly backend?: SessionBackendKind;
+  readonly terminalMode?: TerminalMode;
+  readonly onFocusInApp?: () => void;
 }
 
 const QUICK_KEYS: ReadonlyArray<{ readonly label: string; readonly data: string }> = [
@@ -22,7 +26,13 @@ const QUICK_KEYS: ReadonlyArray<{ readonly label: string; readonly data: string 
   { label: 'n', data: 'n\r' },
 ];
 
-export function WebTerminal({ sessionId, active }: WebTerminalProps) {
+export function WebTerminal({
+  sessionId,
+  active,
+  backend,
+  terminalMode,
+  onFocusInApp,
+}: WebTerminalProps) {
   const { themeMeta, t } = usePreferences();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -188,6 +198,25 @@ export function WebTerminal({ sessionId, active }: WebTerminalProps) {
         </div>
 
         <div className="flex shrink-0 items-center gap-2 text-[11px]">
+          {(backend === 'rex' || terminalMode === 'snapshot') && (
+            <span
+              data-testid="terminal-rex-badge"
+              className="rounded border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300"
+            >
+              {t('terminal.rexMode')}
+            </span>
+          )}
+          {onFocusInApp && (
+            <button
+              type="button"
+              onClick={onFocusInApp}
+              data-testid="terminal-focus-rex"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2 py-1 text-slate-300 hover:border-emerald-500/40 hover:text-emerald-300"
+            >
+              <ExternalLink className="h-3 w-3" />
+              <span>{t('terminal.focusRex')}</span>
+            </button>
+          )}
           <span
             className={
               status === 'connected'

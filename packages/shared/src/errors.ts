@@ -10,6 +10,7 @@ export type ErrorCode =
   | 'PATH_TRAVERSAL'
   | 'PORT_NOT_ALLOWED'
   | 'TMUX_ERROR'
+  | 'REX_ERROR'
   | 'INTERNAL_ERROR';
 
 export class AppError extends Error {
@@ -52,6 +53,7 @@ export function statusForErrorCode(code: ErrorCode): number {
     case 'RPC_TIMEOUT':
       return 504;
     case 'TMUX_ERROR':
+    case 'REX_ERROR':
     case 'INTERNAL_ERROR':
       return 500;
   }

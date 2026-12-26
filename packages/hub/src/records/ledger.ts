@@ -334,7 +334,9 @@ export class TerminalLedgerService {
       lastPorts: existing?.lastPorts ?? [],
       lastSnippet: nextSnippet,
       lastOutputSnapshot: nextSnapshot,
-      resumeCommand: null,
+      resumeCommand: session.meta.nativeResumeCommand
+        ? redactSensitiveText(session.meta.nativeResumeCommand)
+        : null,
       createdAt: existing?.createdAt ?? now,
       lastSeenAt: now,
       stoppedAt: null,
@@ -435,7 +437,12 @@ function chooseBatchRestoreMode(
   record: TerminalRecord,
   autoRunCommands: boolean,
 ): RestoreRecordInput['mode'] {
-  if ((record.agentKind === 'claude' || record.agentKind === 'dsh') && record.resumeCommand) {
+  if (
+    (record.agentKind === 'claude' ||
+      record.agentKind === 'dsh' ||
+      record.agentKind === 'codex') &&
+    record.resumeCommand
+  ) {
     return 'resume_agent';
   }
   if (autoRunCommands && (record.lastRunningCommand || record.launchCommand)) {

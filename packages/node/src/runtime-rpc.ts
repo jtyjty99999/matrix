@@ -17,7 +17,8 @@ import {
 } from '@agent-hub/shared';
 import { z } from 'zod';
 import type { CodexAdapter } from './adapters/codex-adapter.js';
-import type { DiscoveredPane, TmuxDriver } from './tmux/driver.js';
+import type { SessionBackendDriver } from './backend/types.js';
+import type { DiscoveredPane } from './tmux/driver.js';
 import { listNodeDirectories } from './workspace/dir-browser.js';
 import { listWorkspaceTree, readWorkspaceFile } from './workspace/file-service.js';
 import { getGitDiff, getGitStatus } from './workspace/git-service.js';
@@ -52,7 +53,7 @@ export interface TrackedSession {
 }
 
 export interface NodeRpcContext {
-  readonly tmux: TmuxDriver;
+  readonly backend: SessionBackendDriver;
   readonly codexAdapter: CodexAdapter;
   readonly sessions: ReadonlyMap<string, TrackedSession>;
   readonly browseRoots?: readonly string[];
@@ -111,10 +112,10 @@ export async function dispatchNodeRpc(
           displayName: z.string().max(120).optional(),
         })
         .parse(params);
-      await ctx.tmux.adoptSession(tmuxSessionId, true, agentKind);
+      await ctx.backend.adoptSession(tmuxSessionId, true, agentKind);
       await ctx.pollOnce(true);
       const tracked = [...ctx.sessions.values()].find(
-        (s) => s.pane.tmuxSessionId === tmuxSessionId,
+        (s) => s.pane.tmuxSessionId === tmuxSessionId || s.pane.paneId === tmuxSessionId,
       );
       if (tracked && displayName) {
         tracked.displayName = displayName;
@@ -136,8 +137,10 @@ export async function dispatchNodeRpc(
         tracked.allowedPorts = [...patch.allowedPorts];
       }
       if (patch.managed !== undefined || patch.agentKind !== undefined) {
-        await ctx.tmux.adoptSession(
-          tracked.pane.tmuxSessionId,
+        const adoptTarget =
+          tracked.pane.backend === 'rex' ? tracked.pane.paneId : tracked.pane.tmuxSessionId;
+        await ctx.backend.adoptSession(
+          adoptTarget,
           patch.managed ?? tracked.summary.managed,
           patch.agentKind,
         );
@@ -162,10 +165,14 @@ export async function dispatchNodeRpc(
     case 'sessions.kill': {
       const { sessionId } = z.object({ sessionId: z.string().min(1) }).parse(params);
       const tracked = ctx.requireSession(sessionId);
-      if (tracked.pane.windowId) {
-        await ctx.tmux.killWindow(tracked.pane.windowId);
+      if (tracked.pane.windowId || tracked.pane.backend === 'rex') {
+        await ctx.backend.killWindow(
+          tracked.pane.windowId,
+          tracked.pane.paneId,
+          tracked.pane.tmuxSessionId,
+        );
       } else {
-        await ctx.tmux.killSession(tracked.pane.tmuxSessionId);
+        await ctx.backend.killSession(tracked.pane.tmuxSessionId);
       }
       await ctx.pollOnce(true);
       return { killed: true };
@@ -177,7 +184,12 @@ export async function dispatchNodeRpc(
         .parse(params);
       const tracked = ctx.requireSession(sessionId);
       ctx.codexAdapter.noteInput(sessionId);
-      await ctx.tmux.sendInput(tracked.pane.paneId, input.text, input.submit);
+      await ctx.backend.sendInput(
+        tracked.pane.paneId,
+        input.text,
+        input.submit,
+        tracked.pane.tmuxSessionId,
+      );
       if (
         input.submit &&
         (tracked.summary.agentKind === 'generic' || tracked.summary.agentKind === 'daemon')
@@ -284,6 +296,7 @@ async function executeSessionAction(
   action: SessionAction,
 ): Promise<void> {
   const paneId = tracked.pane.paneId;
+  const backendSessionId = tracked.pane.tmuxSessionId;
   const ts = Date.now();
   const isCodex = tracked.summary.agentKind === 'codex';
 
@@ -292,9 +305,9 @@ async function executeSessionAction(
       const resolvedId = action.requestId ?? tracked.statusState.pendingApprovalIds[0] ?? 'manual';
       if (isCodex) {
         ctx.codexAdapter.noteApprovalResolved(tracked.summary.id, resolvedId, ts);
-        await ctx.tmux.sendKey(paneId, 'y');
+        await ctx.backend.sendKey(paneId, 'y', backendSessionId);
       } else {
-        await ctx.tmux.sendInput(paneId, 'y', true);
+        await ctx.backend.sendInput(paneId, 'y', true, backendSessionId);
       }
       tracked.statusState = applyStatusSignal(tracked.statusState, {
         type: 'approval_resolved',
@@ -307,9 +320,9 @@ async function executeSessionAction(
       const resolvedId = action.requestId ?? tracked.statusState.pendingApprovalIds[0] ?? 'manual';
       if (isCodex) {
         ctx.codexAdapter.noteApprovalResolved(tracked.summary.id, resolvedId, ts);
-        await ctx.tmux.sendKey(paneId, 'Escape');
+        await ctx.backend.sendKey(paneId, 'Escape', backendSessionId);
       } else {
-        await ctx.tmux.sendInput(paneId, 'n', true);
+        await ctx.backend.sendInput(paneId, 'n', true, backendSessionId);
       }
       tracked.statusState = applyStatusSignal(tracked.statusState, {
         type: 'approval_resolved',
@@ -319,10 +332,13 @@ async function executeSessionAction(
       break;
     }
     case 'interrupt':
-      await ctx.tmux.sendKey(paneId, 'C-c');
+      await ctx.backend.sendKey(paneId, 'C-c', backendSessionId);
+      break;
+    case 'focus':
+      await ctx.backend.focusUnit?.(backendSessionId, paneId);
       break;
     case 'send_key':
-      await ctx.tmux.sendKey(paneId, action.key);
+      await ctx.backend.sendKey(paneId, action.key, backendSessionId);
       break;
   }
 

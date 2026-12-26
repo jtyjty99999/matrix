@@ -3,6 +3,12 @@ import { z } from 'zod';
 export const AgentKindSchema = z.enum(['claude', 'dsh', 'codex', 'generic', 'daemon']);
 export type AgentKind = z.infer<typeof AgentKindSchema>;
 
+export const SessionBackendKindSchema = z.enum(['tmux', 'rex']);
+export type SessionBackendKind = z.infer<typeof SessionBackendKindSchema>;
+
+export const TerminalModeSchema = z.enum(['native', 'snapshot']);
+export type TerminalMode = z.infer<typeof TerminalModeSchema>;
+
 export const SessionStatusSchema = z.enum([
   'running',
   'waiting_approval',
@@ -28,6 +34,10 @@ export const TokenUsageSchema = z.object({
 export type TokenUsage = z.infer<typeof TokenUsageSchema>;
 
 export const SessionMetaSchema = z.object({
+  backend: SessionBackendKindSchema.optional(),
+  terminalMode: TerminalModeSchema.optional(),
+  nativeProgramState: z.string().optional(),
+  nativeResumeCommand: z.string().optional(),
   gitBranch: z.string().optional(),
   worktreePath: z.string().optional(),
   permissionMode: z.string().optional(),
@@ -133,6 +143,7 @@ export const SessionActionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('approve'), requestId: z.string().optional() }),
   z.object({ kind: z.literal('deny'), requestId: z.string().optional() }),
   z.object({ kind: z.literal('interrupt') }),
+  z.object({ kind: z.literal('focus') }),
   z.object({ kind: z.literal('send_key'), key: z.enum(['Enter', 'Escape', 'Tab', 'Up', 'Down', 'C-c', 'y', 'n']) }),
 ]);
 export type SessionAction = z.infer<typeof SessionActionSchema>;

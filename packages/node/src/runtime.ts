@@ -25,6 +25,12 @@ import { GenericAdapter } from './adapters/generic-adapter.js';
 import { snapshotProcessTree, type ProcessInfo } from './adapters/proc-tree.js';
 import type { AdapterPollResult } from './adapters/types.js';
 import { resolveEffectiveAgentKind } from './adapters/types.js';
+import { applyRexNativeProgramState, createNodeBackend } from './backend/factory.js';
+import type {
+  BackendMode,
+  SessionBackendDriver,
+  TerminalStreamDriver,
+} from './backend/types.js';
 import { routeAgentHookEvent, routeShellHookEvent } from './hooks/hook-router.js';
 import { LocalHookServer } from './hooks/hook-server.js';
 import { CommandTracker, readGitBranchFast } from './history/command-tracker.js';
@@ -33,9 +39,9 @@ import {
   LocalProxyForwarder,
   type StreamMetaPayload,
 } from './preview/forwarder.js';
-import { PtyManager, type PtyFactory } from './pty/manager.js';
+import type { PtyFactory } from './pty/manager.js';
 import { dispatchNodeRpc, type TrackedSession } from './runtime-rpc.js';
-import { resolvePresetCommand, TmuxDriver, type DiscoveredPane } from './tmux/driver.js';
+import { resolvePresetCommand, type DiscoveredPane } from './tmux/driver.js';
 
 export interface StreamCtrlPayload {
   readonly action: 'resize' | 'pause' | 'resume' | 'close';
@@ -61,7 +67,13 @@ export interface NodeRuntimeOptions {
   readonly nodeId: string;
   readonly nodeName?: string;
   readonly hubUrl?: string;
+  readonly backend?: BackendMode;
   readonly socketName?: string;
+  readonly rexBin?: string;
+  readonly rexServer?: string;
+  readonly rexMetaPath?: string;
+  readonly backendDriver?: SessionBackendDriver;
+  readonly streamDriver?: TerminalStreamDriver;
   readonly claudeDir?: string;
   readonly dshHome?: string;
   readonly codexHome?: string;
@@ -75,8 +87,8 @@ export class NodeRuntime {
   public readonly nodeId: string;
   public readonly nodeName: string;
   private readonly hubUrl: string;
-  private readonly tmux: TmuxDriver;
-  private readonly ptyManager: PtyManager;
+  private readonly backend: SessionBackendDriver;
+  private readonly streamDriver: TerminalStreamDriver;
   private readonly claudeAdapter: ClaudeAdapter;
   private readonly dshAdapter: DshAdapter;
   private readonly codexAdapter: CodexAdapter;
@@ -94,6 +106,7 @@ export class NodeRuntime {
   private sink: NodeRuntimeSink | null = null;
   private proxyForwarder: LocalProxyForwarder | null = null;
   private pollTimer: NodeJS.Timeout | null = null;
+  private unsubBackendEvents: (() => void) | null = null;
   private activePoll: Promise<void> | null = null;
   private hasEmittedInitialSnapshot = false;
   private stopped = false;
@@ -102,18 +115,17 @@ export class NodeRuntime {
     this.nodeId = options.nodeId;
     this.nodeName = options.nodeName ?? os.hostname();
     this.hubUrl = options.hubUrl ?? '';
-    this.tmux = new TmuxDriver({ socketName: options.socketName });
-    this.ptyManager = new PtyManager({
-      factory: options.ptyFactory,
-      socketArgs: this.tmux.getSocketArgs(),
-    });
+
+    const { backend, streamDriver } = createNodeBackend(options);
+    this.backend = backend;
+    this.streamDriver = streamDriver;
     this.claudeAdapter = new ClaudeAdapter({ claudeDir: options.claudeDir });
     this.dshAdapter = new DshAdapter({ dshHome: options.dshHome });
     this.codexAdapter = new CodexAdapter({
       codexHome: options.codexHome,
-      capturePane: (paneId, lines) => this.tmux.capturePane(paneId, lines),
+      capturePane: (paneId, lines) => this.backend.capturePane(paneId, lines),
     });
-    this.genericAdapter = new GenericAdapter(this.tmux);
+    this.genericAdapter = new GenericAdapter(this.backend);
     this.commandTracker = new CommandTracker();
     this.browseRoots = options.browseRoots;
     this.pollIntervalMs = options.pollIntervalMs ?? 2000;
@@ -141,7 +153,7 @@ export class NodeRuntime {
   }
 
   public async getTmuxVersion(): Promise<string | null> {
-    return this.tmux.getVersion();
+    return this.backend.getVersion();
   }
 
   public async start(): Promise<void> {
@@ -150,6 +162,13 @@ export class NodeRuntime {
       await this.hookServer.start(0);
     }
     await this.pollOnce(true);
+    if (!this.stopped && this.backend.subscribeEvents && !this.unsubBackendEvents) {
+      this.unsubBackendEvents = this.backend.subscribeEvents(() => {
+        if (!this.stopped) {
+          void this.pollOnce(false).catch(() => undefined);
+        }
+      });
+    }
     if (!this.pollTimer && !this.stopped) {
       this.pollTimer = setInterval(() => {
         void this.pollOnce(false).catch((error: unknown) => {
@@ -164,6 +183,10 @@ export class NodeRuntime {
   public async stop(): Promise<void> {
     this.stopped = true;
     this.sink = null;
+    if (this.unsubBackendEvents) {
+      this.unsubBackendEvents();
+      this.unsubBackendEvents = null;
+    }
     if (this.pollTimer) {
       clearInterval(this.pollTimer);
       this.pollTimer = null;
@@ -175,7 +198,7 @@ export class NodeRuntime {
         // Ignore in-flight poll error during shutdown
       }
     }
-    this.ptyManager.closeAll();
+    this.streamDriver.closeAll();
     this.ptyStreams.clear();
     this.proxyForwarder?.closeAll();
     await this.hookServer.stop();
@@ -230,7 +253,7 @@ export class NodeRuntime {
   public async handleRpc(method: string, params: unknown): Promise<unknown> {
     return dispatchNodeRpc(
       {
-        tmux: this.tmux,
+        backend: this.backend,
         codexAdapter: this.codexAdapter,
         sessions: this.sessions,
         browseRoots: this.browseRoots,
@@ -253,10 +276,12 @@ export class NodeRuntime {
     const params = StreamOpenParamsSchema.parse(rawParams);
     if (params.kind === 'pty') {
       this.ptyStreams.add(streamId);
-      this.ptyManager.attach({
+      this.streamDriver.attach({
         streamId,
+        backend: params.backend,
         tmuxSessionId: params.tmuxSessionId,
         tmuxWindowId: params.tmuxWindowId,
+        paneId: params.paneId,
         cols: params.cols,
         rows: params.rows,
         onData: (chunk) => {
@@ -318,13 +343,13 @@ export class NodeRuntime {
 
   public handleStreamCtrl(streamId: number, ctrl: StreamCtrlPayload): void {
     if (ctrl.action === 'resize' && this.ptyStreams.has(streamId) && ctrl.cols && ctrl.rows) {
-      this.ptyManager.resize(streamId, ctrl.cols, ctrl.rows);
+      this.streamDriver.resize(streamId, ctrl.cols, ctrl.rows);
       return;
     }
     if (ctrl.action === 'close') {
       if (this.ptyStreams.has(streamId)) {
         this.ptyStreams.delete(streamId);
-        this.ptyManager.close(streamId);
+        this.streamDriver.close(streamId);
       } else {
         this.proxyForwarder?.closeStream(streamId);
       }
@@ -338,7 +363,7 @@ export class NodeRuntime {
     payload: Uint8Array,
   ): void {
     if (kind === BinaryFrameKind.PTY_DATA) {
-      this.ptyManager.write(streamId, payload);
+      this.streamDriver.write(streamId, payload);
     } else if (kind === BinaryFrameKind.PROXY_HTTP_REQ) {
       this.proxyForwarder?.writeHttpBody(
         streamId,
@@ -384,19 +409,26 @@ export class NodeRuntime {
       return;
     }
     const [panes, procTree] = await Promise.all([
-      this.tmux.listPanes(),
+      this.backend.listPanes(),
       snapshotProcessTree(),
     ]);
     if (this.stopped) {
       return;
     }
 
-    const byTmuxWindow = new Map<string, DiscoveredPane>();
+    // Rex natively tiles multiple independent terminal blocks inside one tab;
+    // tmux conventionally tracks one primary pane per window.
+    const byUnit = new Map<string, DiscoveredPane>();
     for (const pane of panes) {
-      const windowKey = pane.windowId ? `${pane.tmuxSessionId}:${pane.windowId}` : pane.tmuxSessionId;
-      const existing = byTmuxWindow.get(windowKey);
+      const unitKey =
+        pane.backend === 'rex'
+          ? `${pane.tmuxSessionId}:${pane.paneId}`
+          : pane.windowId
+            ? `${pane.tmuxSessionId}:${pane.windowId}`
+            : pane.tmuxSessionId;
+      const existing = byUnit.get(unitKey);
       if (!existing || (pane.active && !existing.active)) {
-        byTmuxWindow.set(windowKey, pane);
+        byUnit.set(unitKey, pane);
       }
     }
 
@@ -404,12 +436,14 @@ export class NodeRuntime {
     const pidToSession = new Map<number, string>();
     let snapshotChanged = !this.hasEmittedInitialSnapshot;
 
-    for (const pane of byTmuxWindow.values()) {
+    for (const pane of byUnit.values()) {
       const sessionId =
         pane.hubSessionIdHint ??
-        (pane.windowId
-          ? `${this.nodeId}:${pane.tmuxSessionId}:${pane.windowId}`
-          : `${this.nodeId}:${pane.tmuxSessionId}`);
+        (pane.backend === 'rex'
+          ? `${this.nodeId}:${pane.paneId}`
+          : pane.windowId
+            ? `${this.nodeId}:${pane.tmuxSessionId}:${pane.windowId}`
+            : `${this.nodeId}:${pane.tmuxSessionId}`);
       activeIds.add(sessionId);
 
       const descendants = procTree.getDescendants(pane.panePid);
@@ -499,7 +533,8 @@ export class NodeRuntime {
       if (this.commandTracker.shouldCaptureSnapshot(sessionId, now)) {
         try {
           const rawCapture =
-            pollRes.capturedScreen ?? (await this.tmux.capturePane(pane.paneId, 25));
+            pollRes.capturedScreen ??
+            (await this.backend.capturePane(pane.paneId, 25, pane.tmuxSessionId));
           const cleaned = this.commandTracker.recordSnapshot(sessionId, rawCapture, now);
           if (cleaned) {
             tracked.lastOutputSnapshot = cleaned;
@@ -520,6 +555,10 @@ export class NodeRuntime {
       for (const signal of pollRes.statusSignals) {
         nextState = applyStatusSignal(nextState, signal);
       }
+      // Leverage Rex's native OSC 7501 program_status when log adapters had no transition.
+      if (pollRes.statusSignals.length === 0 && pane.nativeProgramState) {
+        nextState = applyRexNativeProgramState(nextState, pane.nativeProgramState, pane.paneId, now);
+      }
 
       const nextKind: AgentKind = resolveEffectiveAgentKind(
         pane.agentKindHint,
@@ -534,6 +573,9 @@ export class NodeRuntime {
         tracked.lastSnippet = pollRes.lastSnippet;
       }
 
+      const effectiveBackend = pane.backend ?? 'tmux';
+      const terminalMode = effectiveBackend === 'rex' ? 'snapshot' : 'native';
+
       const nextSummary: SessionSummary = {
         ...tracked.summary,
         tmuxName: pane.tmuxName,
@@ -542,7 +584,7 @@ export class NodeRuntime {
         agentKind: nextKind,
         cwd: pane.cwd,
         externalSessionId: pollRes.externalSessionId ?? tracked.summary.externalSessionId,
-        title: pollRes.title ?? tracked.summary.title,
+        title: pollRes.title ?? (pane.paneTitle || tracked.summary.title),
         status: nextState.status,
         needsAttention: nextState.needsAttention,
         lastActivityAt:
@@ -552,6 +594,11 @@ export class NodeRuntime {
         usage: tracked.usage,
         meta: {
           ...tracked.summary.meta,
+          backend: effectiveBackend,
+          terminalMode,
+          nativeProgramState: pane.nativeProgramState,
+          nativeResumeCommand:
+            pane.nativeResumeCommand ?? tracked.summary.meta.nativeResumeCommand,
           paneId: pane.paneId,
           panePid: pane.panePid,
           paneDead: pane.paneDead,
@@ -643,7 +690,7 @@ export class NodeRuntime {
       env['AGENT_HUB_HOOK_SECRET'] = this.hookServer.getSecret();
     }
 
-    const created = await this.tmux.createOrAttachWindow(input, {
+    const created = await this.backend.createOrAttachWindow(input, {
       env,
       hubSessionId,
       recordId: input.recordId,
@@ -782,6 +829,8 @@ function hasSummaryChanged(a: SessionSummary, b: SessionSummary): boolean {
     a.meta.sandboxPolicy !== b.meta.sandboxPolicy ||
     a.meta.recordId !== b.meta.recordId ||
     a.meta.groupName !== b.meta.groupName ||
+    a.meta.backend !== b.meta.backend ||
+    a.meta.nativeProgramState !== b.meta.nativeProgramState ||
     a.externalSessionId !== b.externalSessionId
   );
 }

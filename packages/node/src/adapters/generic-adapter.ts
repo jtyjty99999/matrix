@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { StatusSignal, TimelineItem } from '@agent-hub/shared';
-import type { DiscoveredPane, TmuxDriver } from '../tmux/driver.js';
+import type { SessionBackendDriver } from '../backend/types.js';
+import type { DiscoveredPane } from '../tmux/driver.js';
 import type { ProcessInfo } from './proc-tree.js';
 import type { AdapterPollResult, AgentAdapter } from './types.js';
 
@@ -18,11 +19,11 @@ interface GenericPaneState {
 
 export class GenericAdapter implements AgentAdapter {
   public readonly kind = 'generic' as const;
-  private readonly tmux: TmuxDriver;
+  private readonly backend: Pick<SessionBackendDriver, 'capturePane'>;
   private readonly states = new Map<string, GenericPaneState>();
 
-  public constructor(tmux: TmuxDriver) {
-    this.tmux = tmux;
+  public constructor(backend: Pick<SessionBackendDriver, 'capturePane'>) {
+    this.backend = backend;
   }
 
   public async poll(
@@ -33,7 +34,7 @@ export class GenericAdapter implements AgentAdapter {
     const now = Date.now();
     let raw: string;
     try {
-      raw = await this.tmux.capturePane(pane.paneId, 40);
+      raw = await this.backend.capturePane(pane.paneId, 40, pane.tmuxSessionId);
     } catch {
       return {
         matched: true,

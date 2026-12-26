@@ -364,6 +364,14 @@ export function RosterPanel({
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5">
                             <AgentBadge kind={session.agentKind} />
+                            {session.meta.backend === 'rex' && (
+                              <span
+                                data-testid={`rex-badge-${session.id}`}
+                                className="rounded border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-emerald-300"
+                              >
+                                Rex
+                              </span>
+                            )}
                             <StatusPill status={session.status} />
                             {groupMode === 'node' && groupLabel && (
                               <span className="rounded border border-slate-700/80 bg-slate-800/60 px-1.5 py-0.5 text-[10px] text-slate-300">

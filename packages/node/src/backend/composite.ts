@@ -1,4 +1,4 @@
-import type { AgentKind, CreateSessionInput } from '@agent-hub/shared';
+import type { AgentKind, CreateSessionInput, SessionBackendKind } from '@agent-hub/shared';
 import type { CreatedTmuxWindow, DiscoveredPane } from '../tmux/driver.js';
 import { isRexId, type RexDriver } from './rex-driver.js';
 import type {
@@ -40,6 +40,10 @@ export class CompositeBackendDriver implements SessionBackendDriver {
     };
   }
 
+  public getAvailableBackends(): readonly SessionBackendKind[] {
+    return ['rex', 'tmux'];
+  }
+
   public async getVersion(): Promise<string | null> {
     const [tmuxVer, rexVer] = await Promise.all([
       this.tmux.getVersion().catch(() => null),
@@ -71,6 +75,12 @@ export class CompositeBackendDriver implements SessionBackendDriver {
     input: CreateSessionInput,
     options?: CreateUnitOptions,
   ): Promise<CreatedTmuxWindow> {
+    if (input.backend === 'rex') {
+      return this.rex.createOrAttachWindow(input, options);
+    }
+    if (input.backend === 'tmux') {
+      return this.tmux.createOrAttachWindow(input, options);
+    }
     if (input.attachExistingSession) {
       if (await this.rex.hasSession(input.name)) {
         return this.rex.createOrAttachWindow(input, options);

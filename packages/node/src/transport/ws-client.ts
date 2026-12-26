@@ -149,6 +149,7 @@ export class WsNodeClient {
   private async onSocketOpen(): Promise<void> {
     this.reconnectAttempts = 0;
     const tmuxVersion = await this.options.runtime.getTmuxVersion();
+    const backends = this.options.runtime.getAvailableBackends();
     this.sendJson({
       type: 'hello',
       nodeId: this.options.nodeId,
@@ -156,7 +157,7 @@ export class WsNodeClient {
       os: process.platform,
       arch: process.arch,
       tmuxVersion,
-      capabilities: ['tmux', 'pty', 'claude', 'dsh', 'proxy'],
+      capabilities: [...backends, 'pty', 'claude', 'dsh', 'codex', 'proxy'],
     });
     this.seq += 1;
     this.sendJson({

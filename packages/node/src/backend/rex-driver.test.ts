@@ -332,11 +332,29 @@ describe('RexDriver & Rex 1.0.1 JSON protocol', () => {
     } as unknown as RexDriver;
 
     const composite = new CompositeBackendDriver({ tmux: tmuxMock, rex: rexMock });
+    expect(composite.getAvailableBackends()).toEqual(['rex', 'tmux']);
     expect(await composite.getVersion()).toBe('tmux 3.5a + rex 1.0.1');
     await composite.sendInput('block:123', 'hello', true, 'session:abc');
     await composite.sendInput('%1', 'world', true, '$0');
     expect(rexSend).toHaveBeenCalledTimes(1);
     expect(tmuxSend).toHaveBeenCalledTimes(1);
+
+    await composite.createOrAttachWindow({
+      name: 'rex-demo',
+      cwd: '/tmp',
+      agentKind: 'claude',
+      backend: 'rex',
+      attachExistingSession: false,
+    });
+    await composite.createOrAttachWindow({
+      name: 'tmux-demo',
+      cwd: '/tmp',
+      agentKind: 'claude',
+      backend: 'tmux',
+      attachExistingSession: false,
+    });
+    expect(rexMock.createOrAttachWindow).toHaveBeenCalledTimes(1);
+    expect(tmuxMock.createOrAttachWindow).toHaveBeenCalledTimes(1);
 
     const tmuxStream: TerminalStreamDriver = {
       attach: vi.fn(),

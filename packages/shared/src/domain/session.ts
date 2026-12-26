@@ -89,6 +89,7 @@ export const NodeSummarySchema = z.object({
   hostname: z.string().nullable(),
   os: z.string().nullable(),
   status: NodeStatusSchema,
+  backends: z.array(SessionBackendKindSchema).optional(),
   lastSeenAt: z.number().int().nonnegative().nullable(),
   createdAt: z.number().int().nonnegative(),
 });
@@ -103,6 +104,7 @@ export const CreateSessionInputSchema = z.object({
     .regex(/^[A-Za-z0-9._-]+$/, 'Session name may only contain letters, digits, ., _, -'),
   cwd: z.string().trim().min(1),
   agentKind: AgentKindSchema,
+  backend: SessionBackendKindSchema.optional(),
   command: z.string().trim().max(1024).optional(),
   displayName: z.string().trim().max(120).optional(),
   groupName: z.string().trim().max(80).optional(),

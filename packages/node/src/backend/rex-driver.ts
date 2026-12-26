@@ -362,13 +362,18 @@ export class RexDriver implements SessionBackendDriver {
   }
 
   public async hasSession(target: string): Promise<boolean> {
+    return (await this.findSessionId(target)) !== null;
+  }
+
+  private async findSessionId(target: string): Promise<string | null> {
     const lsOut = await this.runRex(['ls', '--json'], { allowNoServer: true });
     const lsJson = parseJsonSafe<{ readonly sessions?: readonly RexSessionSummary[] }>(lsOut);
     const sessions = lsJson?.sessions ?? [];
     const lower = target.toLowerCase();
-    return sessions.some(
+    const match = sessions.find(
       (s) => s.session_id === target || (s.label?.toLowerCase() ?? '') === lower,
     );
+    return match?.session_id ?? null;
   }
 
   public async createOrAttachWindow(
@@ -397,19 +402,21 @@ export class RexDriver implements SessionBackendDriver {
     }
 
     const requestedWindowName = input.windowName?.trim() || input.displayName?.trim() || input.name;
-    const attachExisting = Boolean(input.attachExistingSession) && (await this.hasSession(input.name));
+    const existingSessionId = input.attachExistingSession
+      ? await this.findSessionId(input.name)
+      : null;
 
     let sessionId: string;
     let windowId: string;
     let blockId: string;
 
-    if (attachExisting) {
+    if (existingSessionId) {
       const out = await this.runRex(
         [
           'window',
           'new',
           '-s',
-          input.name,
+          existingSessionId,
           requestedWindowName,
           '-c',
           targetCwd,
@@ -424,7 +431,7 @@ export class RexDriver implements SessionBackendDriver {
         readonly window_id?: string;
         readonly block_ids?: readonly string[];
       }>(out);
-      sessionId = parsed?.session_id ?? input.name;
+      sessionId = parsed?.session_id ?? existingSessionId;
       windowId = parsed?.window_id ?? '';
       blockId = parsed?.block_ids?.[0] ?? '';
     } else {

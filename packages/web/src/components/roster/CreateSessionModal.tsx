@@ -1,12 +1,18 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { FolderOpen, X } from 'lucide-react';
-import type { AgentKind, CreateSessionInput, NodeSummary } from '@agent-hub/shared';
+import type {
+  AgentKind,
+  CreateSessionInput,
+  NodeSummary,
+  SessionBackendKind,
+} from '@agent-hub/shared';
 import { usePreferences } from '../../preferences/context.js';
 import type { TranslationKey } from '../../preferences/translations.js';
 import { DirectoryPickerModal } from './DirectoryPickerModal.js';
 
 export interface CreateSessionInitialValues {
   readonly nodeId?: string;
+  readonly backend?: SessionBackendKind;
   readonly name?: string;
   readonly windowName?: string;
   readonly displayName?: string;
@@ -39,6 +45,10 @@ const AGENT_PRESETS: ReadonlyArray<{
   { kind: 'daemon', labelKey: 'create.presetDaemon', defaultCmd: '' },
 ];
 
+function getNodeBackends(node: NodeSummary | undefined): readonly SessionBackendKind[] {
+  return node?.backends && node.backends.length > 0 ? node.backends : ['tmux'];
+}
+
 export function CreateSessionModal({
   nodes,
   existingGroups = [],
@@ -48,8 +58,17 @@ export function CreateSessionModal({
 }: CreateSessionModalProps) {
   const { t } = usePreferences();
   const onlineNodes = nodes.filter((n) => n.status === 'online');
-  const [nodeId, setNodeId] = useState(
-    initialValues?.nodeId ?? onlineNodes[0]?.id ?? nodes[0]?.id ?? 'local',
+  const defaultNodeId = initialValues?.nodeId ?? onlineNodes[0]?.id ?? nodes[0]?.id ?? 'local';
+  const defaultNodeBackends = getNodeBackends(nodes.find((n) => n.id === defaultNodeId));
+  const [nodeId, setNodeId] = useState(defaultNodeId);
+  const [backend, setBackend] = useState<SessionBackendKind>(
+    initialValues?.backend && defaultNodeBackends.includes(initialValues.backend)
+      ? initialValues.backend
+      : (defaultNodeBackends[0] ?? 'tmux'),
+  );
+  const availableBackends = useMemo(
+    () => getNodeBackends(nodes.find((n) => n.id === nodeId)),
+    [nodes, nodeId],
   );
   const [name, setName] = useState(initialValues?.name ?? '');
   const [displayName, setDisplayName] = useState(initialValues?.displayName ?? '');
@@ -88,6 +107,7 @@ export function CreateSessionModal({
         attachExistingSession: initialValues?.attachExistingSession,
         cwd: cwd.trim(),
         agentKind,
+        backend,
         command: command.trim() || undefined,
         worktree:
           useWorktree && branch.trim()
@@ -137,6 +157,10 @@ export function CreateSessionModal({
                   if (nextNodeId !== nodeId) {
                     setNodeId(nextNodeId);
                     setCwd('');
+                    const nextBackends = getNodeBackends(nodes.find((n) => n.id === nextNodeId));
+                    if (!nextBackends.includes(backend)) {
+                      setBackend(nextBackends[0] ?? 'tmux');
+                    }
                   }
                 }}
                 data-testid="create-session-node"
@@ -166,9 +190,49 @@ export function CreateSessionModal({
             </label>
           </div>
 
+          {/* Terminal Container Backend (Rex / tmux) */}
+          <div className="space-y-1 text-xs">
+            <span className="text-slate-400">{t('create.backend')}</span>
+            <div className="grid grid-cols-2 gap-2">
+              {(['rex', 'tmux'] as const).map((kind) => {
+                const supported = availableBackends.includes(kind);
+                const selected = backend === kind;
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    disabled={!supported}
+                    onClick={() => setBackend(kind)}
+                    data-testid={`create-backend-${kind}`}
+                    className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                      selected
+                        ? kind === 'rex'
+                          ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                          : 'border-sky-500/60 bg-sky-500/15 text-sky-300'
+                        : supported
+                          ? 'border-slate-700 bg-[#0b0e14] text-slate-300 hover:border-slate-600'
+                          : 'cursor-not-allowed border-slate-800/80 bg-[#0b0e14]/40 text-slate-600'
+                    }`}
+                  >
+                    <span>{kind === 'rex' ? 'Rex' : 'tmux'}</span>
+                    <span className="text-[10px] opacity-75">
+                      {!supported
+                        ? t('create.backendUnavailable')
+                        : kind === 'rex'
+                          ? t('create.backendRexHint')
+                          : t('create.backendTmuxHint')}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block space-y-1 text-xs">
-              <span className="text-slate-400">{t('create.sessionName')}</span>
+              <span className="text-slate-400">
+                {backend === 'rex' ? t('create.rexSessionName') : t('create.sessionName')}
+              </span>
               <input
                 type="text"
                 required
@@ -293,7 +357,11 @@ export function CreateSessionModal({
               data-testid="create-session-submit"
               className="rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
             >
-              {submitting ? t('create.submitting') : t('create.submit')}
+              {submitting
+                ? t('create.submitting')
+                : backend === 'rex'
+                  ? t('create.submitRex')
+                  : t('create.submit')}
             </button>
           </div>
         </form>

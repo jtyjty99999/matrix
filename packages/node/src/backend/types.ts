@@ -37,6 +37,7 @@ export interface SessionBackendDriver {
   readonly kind: SessionBackendKind | 'composite';
   readonly capabilities: BackendCapabilities;
 
+  getAvailableBackends?(): readonly SessionBackendKind[];
   getVersion(): Promise<string | null>;
   listPanes(): Promise<DiscoveredPane[]>;
   hasSession(target: string): Promise<boolean>;

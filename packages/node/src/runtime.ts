@@ -14,6 +14,7 @@ import {
   type BinaryFrameKindValue,
   type DiscoveredPort,
   type NodeEvent,
+  type SessionBackendKind,
   type SessionSummary,
   type TimelineItem,
 } from '@agent-hub/shared';
@@ -154,6 +155,13 @@ export class NodeRuntime {
 
   public async getTmuxVersion(): Promise<string | null> {
     return this.backend.getVersion();
+  }
+
+  public getAvailableBackends(): SessionBackendKind[] {
+    if (this.backend.getAvailableBackends) {
+      return [...this.backend.getAvailableBackends()];
+    }
+    return this.backend.kind === 'rex' ? ['rex'] : ['tmux'];
   }
 
   public async start(): Promise<void> {
@@ -672,6 +680,15 @@ export class NodeRuntime {
     input: z.infer<typeof CreateSessionInputSchema>,
     options: { readonly shellOnly: boolean },
   ): Promise<SessionSummary | null> {
+    if (input.backend) {
+      const available = this.getAvailableBackends();
+      if (!available.includes(input.backend)) {
+        throw new AppError(
+          'BAD_REQUEST',
+          `Backend "${input.backend}" is not enabled on node ${this.nodeId} (available: ${available.join(', ')})`,
+        );
+      }
+    }
     const hubSessionId = `sess_${crypto.randomBytes(6).toString('hex')}`;
     const env: Record<string, string> = {
       AGENT_HUB_URL: this.hubUrl,

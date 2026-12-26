@@ -12,6 +12,7 @@ import {
   type NodeEvent,
   type NodeSummary,
   type NodeWireMessage,
+  type SessionBackendKind,
   type SessionSummary,
   type StreamOpenParams,
   type TimelineItem,
@@ -130,7 +131,11 @@ class WsNodeConnection implements NodeConnection {
   private readonly onEvent: (nodeId: string, event: NodeEvent) => void;
   private readonly onHello: (
     nodeId: string,
-    info: { readonly hostname: string; readonly os: string },
+    info: {
+      readonly hostname: string;
+      readonly os: string;
+      readonly capabilities: readonly string[];
+    },
   ) => void;
   private readonly onClose: (nodeId: string) => void;
 
@@ -140,7 +145,11 @@ class WsNodeConnection implements NodeConnection {
     readonly onEvent: (nodeId: string, event: NodeEvent) => void;
     readonly onHello: (
       nodeId: string,
-      info: { readonly hostname: string; readonly os: string },
+      info: {
+        readonly hostname: string;
+        readonly os: string;
+        readonly capabilities: readonly string[];
+      },
     ) => void;
     readonly onClose: (nodeId: string) => void;
   }) {
@@ -258,7 +267,11 @@ class WsNodeConnection implements NodeConnection {
 
     switch (msg.type) {
       case 'hello':
-        this.onHello(this.nodeId, { hostname: msg.hostname, os: msg.os });
+        this.onHello(this.nodeId, {
+          hostname: msg.hostname,
+          os: msg.os,
+          capabilities: msg.capabilities,
+        });
         break;
       case 'ping':
         this.sendJson({ type: 'pong', ts: msg.ts });
@@ -327,6 +340,7 @@ export class NodeRegistry {
   private readonly ledger: TerminalLedgerService | null;
   private readonly connections = new Map<string, NodeConnection>();
   private readonly portsByNode = new Map<string, DiscoveredPort[]>();
+  private readonly backendsByNode = new Map<string, SessionBackendKind[]>();
   private readonly timelineCache = new TimelineCache();
   private nextStreamId = 1;
 
@@ -359,6 +373,7 @@ export class NodeRegistry {
       this.handleNodeEvent(nodeId, ev),
     );
     this.connections.set(runtime.nodeId, conn);
+    this.backendsByNode.set(runtime.nodeId, runtime.getAvailableBackends());
     this.eventBus.publish({
       topic: 'node.status',
       nodeId: runtime.nodeId,
@@ -447,6 +462,14 @@ export class NodeRegistry {
       onEvent: (id, ev) => this.handleNodeEvent(id, ev),
       onHello: (id, info) => {
         const ts = Date.now();
+        const detected: SessionBackendKind[] = [];
+        if (info.capabilities.includes('rex')) {
+          detected.push('rex');
+        }
+        if (info.capabilities.includes('tmux') || detected.length === 0) {
+          detected.push('tmux');
+        }
+        this.backendsByNode.set(id, detected);
         this.db.setNodeStatus(id, 'online', ts, info.hostname, info.os);
         this.eventBus.publish({
           topic: 'node.status',
@@ -637,6 +660,7 @@ export class NodeRegistry {
   }
 
   private toNodeSummary(record: NodeRecord): NodeSummary {
+    const backends = this.backendsByNode.get(record.id);
     return {
       id: record.id,
       name: record.name,
@@ -644,6 +668,7 @@ export class NodeRegistry {
       hostname: record.hostname,
       os: record.os,
       status: this.connections.has(record.id) ? 'online' : 'offline',
+      ...(backends ? { backends } : {}),
       lastSeenAt: record.lastSeenAt,
       createdAt: record.createdAt,
     };

@@ -6,7 +6,7 @@
     <title>Matrix — Multi-Machine Coding Agent Session Manager</title>
     <meta
       name="description"
-      content="Matrix is a tmux-first multi-machine Coding Agent Session Manager for Claude Code, OpenAI Codex CLI, DeepSeek Harness (dsh), and CLI agents — featuring Reboot-Safe Terminal Ledger & On-Demand Recovery, structured Chat, live xterm.js Terminal, Git Diff review, and Live Web Preview Proxy."
+      content="Matrix is a multi-machine Coding Agent Session Manager supporting both tmux and native Rex backends for Claude Code, OpenAI Codex CLI, DeepSeek Harness (dsh), and CLI agents — featuring Reboot-Safe Terminal Ledger & On-Demand Recovery, structured Chat, live xterm.js Terminal, Git Diff review, and Live Web Preview Proxy."
     />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -76,10 +76,10 @@
           </h1>
 
           <p class="hero-sub" data-i18n="hero.sub">
-            Matrix is a unified, tmux-first multi-machine session manager for Claude Code, OpenAI
-            Codex CLI, DeepSeek Harness (dsh), generic CLIs, and daemons — with Reboot-Safe Terminal
-            Ledger &amp; On-Demand Recovery, structured Chat, live xterm.js Terminal, Git Diff review,
-            and authenticated Web Preview Proxy.
+            Matrix is a unified multi-machine session manager with pluggable tmux &amp; native Rex
+            backends for Claude Code, OpenAI Codex CLI, DeepSeek Harness (dsh), generic CLIs, and
+            daemons — with Reboot-Safe Terminal Ledger &amp; On-Demand Recovery, structured Chat,
+            live xterm.js Terminal, Git Diff review, and authenticated Web Preview Proxy.
           </p>
 
           <div class="hero-cta">
@@ -97,7 +97,7 @@
           </div>
 
           <div class="hero-metrics">
-            <span><strong>tmux</strong><span data-i18n="hero.metric1">attach, not resume</span></span>
+            <span><strong>tmux + Rex</strong><span data-i18n="hero.metric1">pluggable durable backends</span></span>
             <span><strong>Reboot-Safe</strong><span data-i18n="hero.metric5">on-demand window recovery</span></span>
             <span><strong>wss://</strong><span data-i18n="hero.metric2">zero inbound ports on workers</span></span>
             <span><strong>JSONL+zstd</strong><span data-i18n="hero.metric3">Claude Code, Codex &amp; dsh native logs</span></span>
@@ -148,7 +148,7 @@
                     <span class="roster-name">API Refactor</span>
                     <span class="badge badge-emerald">running</span>
                   </div>
-                  <div class="roster-meta">codex · feat/api · rollout jsonl</div>
+                  <div class="roster-meta">codex · feat/api · rex:block</div>
                 </div>
 
                 <div class="roster-group-title">
@@ -381,11 +381,12 @@
 
             <article class="card">
               <div class="card-icon">$_</div>
-              <h3 data-i18n="f1.title">tmux-First Durability</h3>
+              <h3 data-i18n="f1.title">Pluggable tmux &amp; Native Rex Backends</h3>
               <p data-i18n="f1.body">
-                Sessions live in native tmux containers. Close your browser, switch devices, or
-                restart the Hub — agents keep running. Adopt existing tmux sessions in one click and
-                attach locally anytime.
+                Run tmux, Rex 1.0+, or both side by side (--backend auto|tmux|rex|all) and choose
+                your backend per node when launching. Keep native tmux window attach alongside Rex
+                tiled block discovery, rex events push updates, OSC 7501/7577 status &amp; resume
+                metadata, and one-click Focus in Rex.
               </p>
             </article>
 
@@ -402,10 +403,11 @@
 
             <article class="card">
               <div class="card-icon">&gt;_</div>
-              <h3 data-i18n="f3.title">Real Web Terminal + Mobile Strip</h3>
+              <h3 data-i18n="f3.title">Real Web Terminal + Rex VT &amp; Mobile Strip</h3>
               <p data-i18n="f3.body">
-                Interactive xterm.js PTY attached straight to tmux with debounced resize clamping
-                and one-tap mobile quick keys (Ctrl+C, Esc, Tab, arrows, Enter, y, n).
+                Interactive xterm.js PTY attached to tmux or truecolor Rex VT streaming (zero
+                node-pty required, with one-click Focus in Rex), debounced resize clamping, and
+                mobile quick keys (Ctrl+C, Esc, Tab, arrows, Enter, y, n).
               </p>
             </article>
 
@@ -481,7 +483,7 @@
             <div class="arch-box">
               <h4>Worker Nodes (Local / Linux / macOS)</h4>
               <ul>
-                <li>tmux Windows + node-pty + Worktrees</li>
+                <li>tmux Windows + Rex Blocks + Worktrees</li>
                 <li>Claude Code + Codex rollout + dsh zstd</li>
                 <li>Redacted Command &amp; Snapshot Tracker</li>
                 <li>realpathSync File &amp; Git Sandbox</li>
@@ -519,7 +521,7 @@ pnpm install &amp;&amp; pnpm build
 # Initialize admin credentials (~/.agent-hub)
 node packages/cli/dist/index.js init --username admin --password "strong-password"
 
-# Start Hub with embedded local Node at http://127.0.0.1:7777
+# Start Hub with embedded local Node (auto-detects both Rex &amp; tmux; use --backend rex|tmux to pin)
 node packages/cli/dist/index.js hub start --host 127.0.0.1 --port 7777</pre>
           </div>
 
@@ -562,12 +564,12 @@ node packages/cli/dist/index.js hub start --host 127.0.0.1 --port 7777 --secure-
           <div class="roadmap-grid">
             <div class="roadmap-card">
               <div class="roadmap-ver">v0.2 · Next</div>
-              <h3>Ergonomics &amp; Review</h3>
+              <h3>Ergonomics &amp; Native Clients</h3>
               <ul>
-                <li>Line-level Git diff comments</li>
-                <li>Side-by-side Chat + Terminal split</li>
-                <li>Wildcard subdomain web preview</li>
-                <li>Web Push approval notifications</li>
+                <li>Native Rex Server socket PTY streaming</li>
+                <li>Desktop floating summon orb (Electron)</li>
+                <li>Line-level Git diff comments &amp; split view</li>
+                <li>Wildcard subdomain preview &amp; Web Push</li>
               </ul>
             </div>
 

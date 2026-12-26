@@ -91,6 +91,7 @@ cloudflared tunnel --config deploy/cloudflared-config.yml run matrix-hub
 
 1. Copy `deploy/agent-node.service` to `~/.config/systemd/user/agent-node.service`.
 2. Fill in `AGENT_HUB_WS_URL`, `AGENT_NODE_ID`, `AGENT_NODE_TOKEN`, and verify `ExecStart` points to your built CLI (e.g. `/usr/bin/env node /path/to/matrix/packages/cli/dist/index.js node start`).
+   - *(Optional — Session Backend)*: By default (`AGENT_HUB_BACKEND=auto`), the daemon manages both **Rex** (when installed and running) and **`tmux`**. Set `AGENT_HUB_BACKEND=rex` (plus optional `AGENT_HUB_REX_SERVER` / `AGENT_HUB_REX_BIN`) for a pure-Rex worker, or `AGENT_HUB_BACKEND=tmux` to stick strictly to `tmux`.
 3. Enable & start:
    ```bash
    systemctl --user daemon-reload
@@ -102,6 +103,7 @@ cloudflared tunnel --config deploy/cloudflared-config.yml run matrix-hub
 
 1. Copy `deploy/com.agent-hub.node.plist` to `~/Library/LaunchAgents/com.agent-hub.node.plist`.
 2. Fill in `AGENT_HUB_WS_URL`, `AGENT_NODE_ID`, `AGENT_NODE_TOKEN`, and the path to `node` + `packages/cli/dist/index.js`.
+   - *(Optional — Rex on macOS)*: Matrix automatically discovers `/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex` when `AGENT_HUB_BACKEND=auto` (default) or `rex`. Override with `AGENT_HUB_REX_BIN` / `AGENT_HUB_REX_SERVER` if you use a custom Rex server or install path.
 3. Load the agent:
    ```bash
    launchctl load -w ~/Library/LaunchAgents/com.agent-hub.node.plist

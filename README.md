@@ -23,7 +23,7 @@
 
 Modern coding agents are no longer disposable one-shot prompts — they are **24/7 digital employees** running across your laptop, Mac Studio, Linux GPU workstations, and cloud VMs. Matrix unifies all of them into a single command center without replacing your local terminal workflow:
 
-- **`tmux`-First Durable Runtime (`attach`, not `resume`)**: Every session lives inside a real `tmux` session on its host machine. Close your browser, switch from laptop to phone, or restart the Hub — your agents never die. Existing `tmux` sessions can be adopted in one click, and you can `tmux attach` from any local terminal or VS Code at any time.
+- **Pluggable `tmux` & Native Rex Backends (`attach`, not `resume`)**: Every session runs inside a durable **`tmux`** window or native **Rex 1.0+** block on its host machine — or both side by side (`--backend auto|tmux|rex|all`). Close your browser, switch from laptop to phone, or restart the Hub — your agents never die. Matrix embraces each backend's native strengths: `tmux` window-level PTY attach & multi-window layouts alongside Rex tiled multi-block discovery, `rex events --json` push updates, OSC 7501/7577 status & resume records, truecolor `Rex VT` terminal streaming, one-click **Focus in Rex**, and per-node **Rex / tmux** selection when creating sessions.
 - **Reboot-Safe Terminal Ledger & On-Demand Recovery**: Stop putting off machine reboots just because you have dozens of `tmux` windows open. Matrix continuously persists every `tmux` window's working directory (`cwd`), Git branch/worktree, custom title, group, note, secret-redacted command history, last output snapshot, listening ports, and Agent resume metadata (`claude --resume` / `codex resume` / `dsh --profile ... --resume`) to Hub SQLite. After a reboot, vanished windows become **Recoverable** instead of disappearing — inspect what was running and **selectively restore** single or batched windows on demand (safe directory shell by default for services, one-click `--resume` for Agents, and layout preservation inside the original `tmux` session).
 - **Structured Chat Console + Real Terminal**: Read clean Markdown responses, collapsible reasoning/thinking blocks, paired tool calls, and inline **Approve / Deny / Stop** prompts projected directly from native CLI logs (**Claude Code** JSONL + HTTP Hooks, **OpenAI Codex CLI** rollout JSONL with 0.178+ support and retry visibility, **DeepSeek Harness `dsh`** concatenated `.jsonl.zstd` with torn-frame recovery) — or jump straight into an interactive `xterm.js` PTY terminal with a mobile quick-key strip.
 - **Built-in Code Review & Live Web Preview**: Inspect workspace Git diffs and send line/file feedback directly back to the agent (**"Comment → Send to Chat"**), browse files through a `realpathSync`-sandboxed explorer, and interact with dev servers running on remote worker machines via the authenticated **Live Web Preview Proxy** (`/preview/:nodeId/:port/*`, supporting HTTP & WebSocket HMR).
@@ -104,7 +104,7 @@ Monitor all `tmux` agents across Mac / Linux machines, surface approval prompts 
                          ▼                              ▼
            ┌──────────────────────────┐    ┌──────────────────────────┐
            │  Local Machine (Node)    │    │  Remote GPU / VM (Node)  │
-           │  • tmux windows + pty    │    │  • tmux windows + pty    │
+           │  • tmux + Rex 1.0+ drv   │    │  • tmux + Rex 1.0+ drv   │
            │  • Claude/Codex/dsh Adpt │    │  • Claude/Codex/dsh Adpt │
            │  • Redacted Cmd Tracker  │    │  • Redacted Cmd Tracker  │
            │  • Git + Safe File Guard │    │  • Git + Safe File Guard │
@@ -120,7 +120,8 @@ Monitor all `tmux` agents across Mac / Linux machines, surface approval prompts 
 
 - **Node.js** `>= 22.15.0` (Node 24 recommended — uses built-in `node:sqlite` and `node:zlib` Zstandard)
 - **pnpm** `>= 10`
-- **`tmux`** `>= 3.2` and **`git`**
+- **Session Backend (at least one)**: **`tmux`** `>= 3.2` and/or **Rex** `>= 1.0` (`Rex.app` on macOS is auto-detected; `--backend auto` manages both simultaneously)
+- **`git`** `>= 2.30` (for Git Diff Review and Git Worktree isolation)
 - **Agent CLIs (optional)**: install and sign in to each CLI you plan to run on a worker machine — Claude Code (`claude`), OpenAI Codex CLI (`npm install -g @openai/codex` + `codex login`), or DeepSeek Harness (`dsh`).
 
 ### 1. Install & Build
@@ -140,7 +141,8 @@ node packages/cli/dist/index.js init \
   --username admin \
   --password "replace-with-strong-password"
 
-# Start Hub (embedded local Node enabled by default)
+# Start Hub (embedded local Node enabled by default; auto-detects Rex + tmux)
+# Pass --backend rex or --backend tmux to pin a single backend
 node packages/cli/dist/index.js hub start \
   --host 127.0.0.1 \
   --port 7777
@@ -172,7 +174,7 @@ The remote machine appears in your Employee Roster immediately with zero inbound
 matrix/
 ├── packages/
 │   ├── shared/          # @agent-hub/shared — domain schemas, Zod wire protocol, 9B binary frame codec, status machine
-│   ├── node/            # @agent-hub/node   — tmux driver, node-pty, Claude/Codex/dsh/generic adapters, hook server, workspace sandbox, proxy forwarder
+│   ├── node/            # @agent-hub/node   — pluggable tmux & Rex 1.0+ drivers, node-pty / Rex VT stream, Claude/Codex/dsh/generic adapters, hook server, workspace sandbox, proxy forwarder
 │   ├── hub/             # @agent-hub/hub    — Fastify server, SQLite WAL DB, scrypt/CSRF/WS-ticket security, Node registry, preview proxy
 │   ├── web/             # @agent-hub/web    — React 19 + Vite + Tailwind v4 responsive PWA dashboard
 │   └── cli/             # @agent-hub/cli    — `agent-hub` CLI (`init`, `hub start`, `node pair`, `node start`)

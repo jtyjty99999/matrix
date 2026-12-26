@@ -2,7 +2,7 @@
 
 > [English](./USAGE.md) · **简体中文**
 
-本指南覆盖 **Matrix (Agent Hub)** 的日常完整用法：环境安装、CLI 参数与环境变量、多机 `tmux` 会话管理、**Claude Code**、**OpenAI Codex CLI** 与 **DeepSeek Harness (`dsh`)** 原生日志对接、Git Diff 代码评审，以及远程 Web 应用实时预览。
+本指南覆盖 **Matrix (Agent Hub)** 的日常完整用法：环境安装、CLI 参数与环境变量、多机 **`tmux`** 与原生 **Rex** 会话管理、**Claude Code**、**OpenAI Codex CLI** 与 **DeepSeek Harness (`dsh`)** 原生日志对接、Git Diff 代码评审，以及远程 Web 应用实时预览。
 
 ---
 
@@ -12,7 +12,8 @@
 |---|---|---|
 | **Node.js** | `>= 22.15.0`（推荐 Node 24） | 直接使用内置 `node:sqlite` 与 `node:zlib` Zstandard，零 C++ 扩展编译负担 |
 | **pnpm** | `>= 10` | Monorepo 包管理器 |
-| **tmux** | `>= 3.2` | 每台纳管机器上的持久化会话容器 |
+| **tmux** | `>= 3.2` | 经典持久化会话容器（`tmux` 与 `Rex` 至少安装其一） |
+| **Rex** *（可选）* | `>= 1.0` | 原生 Superlogical Rex 后端（macOS 自动探测 `Rex.app`，默认 `--backend auto` 与 `tmux` 同机并存） |
 | **git** | `>= 2.30` | 用于 Git Diff 评审与 Git Worktree 分支隔离 |
 | **Agent CLI（可选）** | — | 按需在目标工作机安装并登录：Claude Code（`claude`）、OpenAI Codex CLI（`npm install -g @openai/codex` 后执行 `codex login`）或 DeepSeek Harness（`dsh`） |
 
@@ -75,6 +76,9 @@ node packages/cli/dist/index.js hub start --host 127.0.0.1 --port 7777
 | `--port` | `AGENT_HUB_PORT` | `7777` | HTTP / WebSocket 监听端口 |
 | `--data-dir` | — | `~/.agent-hub` | `hub.sqlite` 与 `config.json` 存储目录 |
 | `--no-local-node` | — | `false` | 禁用内置本地节点（纯 Hub 服务器模式） |
+| `--backend` | `AGENT_HUB_BACKEND` | `auto` | 本地节点会话后端：`auto`（检测到 Rex 时同时启用 Rex + tmux，否则仅 tmux）、`tmux`、`rex` 或 `all` |
+| `--rex-server` | `AGENT_HUB_REX_SERVER` | — | 可选的 Rex 服务端主机名或地址（透传给 `rex -S`） |
+| `--rex-bin` | `AGENT_HUB_REX_BIN` | 自动探测 | 显式指定 `rex` CLI 路径（macOS 默认自动探测 `Rex.app` 内置二进制） |
 | `--secure-cookies` | `AGENT_HUB_SECURE_COOKIES=true` | `false` | 强制 Cookie 携带 `Secure` 标志（公网 HTTPS 部署推荐开启） |
 | — | `AGENT_HUB_ALLOWED_ORIGINS` | 同源 | 逗号分隔的 WebSocket `Origin` 白名单 |
 | — | `AGENT_HUB_ADMIN_USER` / `AGENT_HUB_ADMIN_PASSWORD` | — | 非交互式初始化管理员凭据 |
@@ -88,6 +92,9 @@ node packages/cli/dist/index.js hub start --host 127.0.0.1 --port 7777
 | `--token` | `AGENT_NODE_TOKEN` | 配对时颁发的一次性节点密钥 |
 | `--name` | — | 员工看板中显示的机器名称（默认取 `os.hostname()`） |
 | `--tmux-socket` | — | 可选的独立 `tmux -L <socket>` 服务名 |
+| `--backend` | `AGENT_HUB_BACKEND` | 会话后端模式：`auto`（默认，检测到 Rex 时同时启用 Rex + tmux）、`tmux`、`rex` 或 `all` |
+| `--rex-server` | `AGENT_HUB_REX_SERVER` | 可选的 Rex 服务端主机名或地址（`rex -S`） |
+| `--rex-bin` | `AGENT_HUB_REX_BIN` | 显式指定 `rex` CLI 路径（默认自动探测 `PATH` 与 macOS `Rex.app`） |
 | `--codex-home` | `CODEX_HOME` | 自定义 Codex 主目录（默认 `~/.codex`），用于定位 `sessions/` rollout 日志 |
 
 ---
@@ -96,8 +103,8 @@ node packages/cli/dist/index.js hub start --host 127.0.0.1 --port 7777
 
 ### 创建新会话
 1. 在左侧员工看板（Roster）点击 **New**。
-2. 选择目标 **机器（Node）** 与 **Agent 运行时预设**（`Claude Code`、`DeepSeek Harness (dsh)`、`OpenAI Codex CLI`、`Generic Shell / CLI` 或 `Background Daemon`）。
-3. 填写 `tmux` 会话名、可选显示名称，以及目标机器上的工作目录（`cwd`）：可直接点击输入框右侧的 **「选择目录…」** 在目标机器上浏览目录（支持主目录、上级目录、路径输入跳转，只显示非隐藏子目录），无需手动输入绝对路径；也可继续手动粘贴路径。使用 Codex 预设前，请确保目标机器已安装并登录 Codex CLI（`npm install -g @openai/codex`，`codex --version` 可在该机器 `tmux` 的 `PATH` 中执行；首次使用请执行 `codex login` 或在 `~/.codex/config.toml` 中配置模型 Provider）。
+2. 选择目标 **机器（Node）**、**Agent 运行时预设**（`Claude Code`、`DeepSeek Harness (dsh)`、`OpenAI Codex CLI`、`Generic Shell / CLI` 或 `Background Daemon`）以及 **终端后端（Rex / tmux）**（界面会根据所选机器实际启用的后端自动启用或置灰）。
+3. 填写会话名、可选显示名称，以及目标机器上的工作目录（`cwd`）：可直接点击输入框右侧的 **「选择目录…」** 在目标机器上浏览目录（支持主目录、上级目录、路径输入跳转，只显示非隐藏子目录），无需手动输入绝对路径；也可继续手动粘贴路径。使用 Codex 预设前，请确保目标机器已安装并登录 Codex CLI（`npm install -g @openai/codex`，`codex --version` 可在该机器 Shell `PATH` 中执行；首次使用请执行 `codex login` 或在 `~/.codex/config.toml` 中配置模型 Provider）。
 4. *（可选）* 勾选 **Isolate in a new Git Worktree branch** 并指定新分支名（例如 `agent/feat-oauth`）及基线引用（默认 `HEAD`）。Matrix 会自动执行 `git worktree add -b <branch>`，确保多个并发 Agent 互不污染工作区。
 
 ### 接管已有 `tmux` 会话
@@ -218,6 +225,29 @@ tmux new-session -s debug-api -c ~/projects/my-repo
 | 查看 Matrix 写入的会话元数据 | `tmux show-options -t <会话名> \| grep @agent_hub` |
 
 > **注意（系统用户一致）**：`tmux` 的 socket 文件按 Linux/macOS 用户隔离（`/tmp/tmux-<uid>/...`）。请务必使用与你日常运行 `tmux` 及 `~/.claude` / `~/.dsh` **相同的系统用户**启动 `hub` 或 `node` 进程；不要用 `root` 跑 Node 守护进程去管理普通用户的 `tmux` 会话。
+
+### 原生 Rex 1.0+ 后端（`--backend auto|rex|all`）
+
+除 `tmux` 外，Matrix 还原生支持 **Rex**（Superlogical 基于 `libghostty` 的终端与持久化会话服务端），可单独使用或与 `tmux` 同机并存，并充分尊重两者在架构上的差异而非强行对齐：
+
+- **零配置自动探测**：在默认 `--backend auto` 下，Matrix 会自动检查 `PATH` 与 macOS `/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex`。一旦探测到本机 Rex 服务可达，Matrix 会自动**同时纳管 Rex 与 `tmux`**；也可显式传入 `--backend rex`（纯 Rex，无需安装 `tmux`）或 `--backend tmux`（仅使用 `tmux`）。
+- **平铺多面板（Block）级发现**：不同于 `tmux` 的窗口（Window）粒度，Rex 用户常在单个 Tab 内平铺多个终端面板。Matrix 独立纳管每个 `com.superlogical.terminal` block，让同屏平铺的多个 Claude / Codex / `dsh` 对话各自拥有独立的员工卡片、Chat 控制台与 Git Diff 视图。
+- **充分利用 Rex 原生能力**：
+  - **`rex events --json` 事件推送流**：驱动看板状态近实时刷新，告别纯轮询延迟。
+  - **`block call process` / `title` 与 OSC 7501 `program_status`**：直接汇入 Matrix 状态机。
+  - **OSC 7577 `program_resume_records`**：自动作为 Terminal Ledger 灾后恢复的兜底续聊命令来源。
+  - **真彩色 `Rex VT` 终端流**：通过 `rex capture --format=vt --trim`、`rex send` / `rex send-key` 与 `block call resize` 在 `xterm.js` 中交互，**零 `node-pty` 依赖**；终端顶栏内置一键 **「在 Rex 中聚焦（`rex focus`）」** 按钮，瞬间跳回 `Rex.app` 对应面板。
+  - **无密钥持久化**：由于 `rex new --env` 会持久化环境变量，Matrix 绝不通过 `--env` 传递 `AGENT_HUB_HOOK_SECRET`，受管元数据原子保存在 `~/.agent-hub/rex-meta.json`。
+
+#### Rex 常用操作速查
+
+| 场景 | 命令 / 操作 |
+|---|---|
+| 纯 Rex 模式启动 Hub / Node | `node packages/cli/dist/index.js hub start --backend rex` |
+| 指定远程/自定义 Rex 服务或路径 | `--rex-server <主机名或地址> --rex-bin /path/to/rex` |
+| 检查本机 Rex 服务状态 | `rex server status --autostart=false` |
+| 列出运行中的 Rex 会话 | `rex ls --json` |
+| 在桌面 `Rex.app` 中快速定位面板 | 在 Web Terminal 顶栏点击 **在 Rex 中聚焦**（或运行 `rex focus -b <block-id>`） |
 
 ---
 

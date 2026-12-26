@@ -91,6 +91,7 @@ cloudflared tunnel --config deploy/cloudflared-config.yml run matrix-hub
 
 1. 将 `deploy/agent-node.service` 复制到 `~/.config/systemd/user/agent-node.service`。
 2. 填入 `AGENT_HUB_WS_URL`、`AGENT_NODE_ID`、`AGENT_NODE_TOKEN`，并确认 `ExecStart` 指向已构建的 CLI 路径（例如 `/usr/bin/env node /path/to/matrix/packages/cli/dist/index.js node start`）。
+   - *（可选 — 会话后端）*：默认 `AGENT_HUB_BACKEND=auto` 会同时纳管 **Rex**（若本机已安装运行）与 **`tmux`**；如需纯 Rex 节点可设 `AGENT_HUB_BACKEND=rex`（配合可选 `AGENT_HUB_REX_SERVER` / `AGENT_HUB_REX_BIN`），或设 `AGENT_HUB_BACKEND=tmux` 仅使用 `tmux`。
 3. 启用并启动服务：
    ```bash
    systemctl --user daemon-reload
@@ -102,6 +103,7 @@ cloudflared tunnel --config deploy/cloudflared-config.yml run matrix-hub
 
 1. 将 `deploy/com.agent-hub.node.plist` 复制到 `~/Library/LaunchAgents/com.agent-hub.node.plist`。
 2. 填入 `AGENT_HUB_WS_URL`、`AGENT_NODE_ID`、`AGENT_NODE_TOKEN`，以及本机 `node` 和 `packages/cli/dist/index.js` 的绝对路径。
+   - *（可选 — macOS Rex 支持）*：默认 `AGENT_HUB_BACKEND=auto`（或 `rex`）会自动探测 `/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex`；若自定义了 Rex 路径或服务端地址，可追加 `AGENT_HUB_REX_BIN` / `AGENT_HUB_REX_SERVER`。
 3. 加载守护进程：
    ```bash
    launchctl load -w ~/Library/LaunchAgents/com.agent-hub.node.plist

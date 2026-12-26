@@ -23,7 +23,7 @@
 
 现代 Coding Agent 早已不再是一次性的短对话脚本，而是运行在你的笔记本、Mac Studio、Linux GPU 工作站和云主机上的 **24/7 数字员工**。Matrix 在不改变你原有本地终端习惯的前提下，将所有机器上的 Agent 统一收纳进同一个指挥台：
 
-- **`tmux` 优先持久底座（`attach` 而非 `resume`）**：每个会话都运行在宿主机原生 `tmux` 中。关闭网页、切换手机/电脑，甚至重启 Hub，Agent 进程都不会中断；一键接管已有 `tmux` 会话，随时支持在本地终端或 VS Code 中 `tmux attach`。
+- **`tmux` + 原生 Rex 可插拔双持久底座（`attach` 而非 `resume`）**：会话可运行在宿主机原生 **`tmux`** 窗口或 **Rex 1.0+** 面板（Block）中，也支持同机无缝并存（`--backend auto|tmux|rex|all`）。关网页、切设备或重启 Hub，Agent 均不中断；且充分保留各自原生优势 —— `tmux` 延续窗口级原生 PTY 与多窗口结构，Rex 采用平铺多面板（Block）发现、`rex events --json` 事件推送、OSC 7501/7577 原生状态与续聊记录、真彩色 `Rex VT` 终端流与一键 **「在 Rex 中聚焦」**，并在新建会话弹窗中按节点自由选择 Rex 或 tmux。
 - **重启无忧：窗口级任务持久化与按需恢复（Terminal Ledger & On-Demand Recovery）**：告别「开了几十个终端，舍不得重启机器」的焦虑。Matrix 以 **`tmux` window 粒度**持续将工作目录（`cwd`）、Git 分支 / Worktree、自定义标题、分组、备注、自动脱敏的命令历史与末尾输出快照、监听端口以及 Agent 续聊信息（`claude --resume` / `codex resume` / `dsh --profile ... --resume`）持久化到 Hub SQLite。机器重启、`tmux` 消失后，原有任务自动转入 **恢复中心（Recoverable）** —— 打开网页即可看清上次现场，**单条或批量勾选按需重建**（服务终端默认安全仅开目录、Agent 一键续聊、支持按原 `tmux` session 合并为多 window 还原且不产生重复档案）。
 - **结构化 Chat 控制台 + 真实 Web 终端**：直接增量解析 CLI 原生日志（**Claude Code** JSONL + 本地 HTTP Hooks、**OpenAI Codex CLI** rollout JSONL（兼容 0.178 并投影超时重试提示）、**DeepSeek Harness `dsh`** 拼接 `.jsonl.zstd` 及撕裂帧恢复），清晰呈现 Markdown 回复、可折叠思考过程、成对工具调用与一键 **Approve / Deny / Stop**；需要底层介入时，一键切到真实 `xterm.js` PTY 终端（附带手机端快捷按键条）。
 - **内置代码评审与远程 Live Web 预览**：在网页端直接查看工作区 Git Diff，输入审查意见后一键「**Comment → Send to Chat**」回传给 Agent；通过 `realpathSync` 路径沙箱安全浏览工作区文件；并通过带鉴权的 **Live Web Preview Proxy**（`/preview/:nodeId/:port/*`，支持 HTTP 与 WebSocket HMR）直接预览远程工作机上的开发服务。
@@ -104,7 +104,7 @@
                          ▼                              ▼
            ┌──────────────────────────┐    ┌──────────────────────────┐
            │  本机节点 (Local Node)    │    │  远程 GPU / 云主机 Node   │
-           │  • tmux 窗口 + node-pty  │    │  • tmux 窗口 + node-pty  │
+           │  • tmux + Rex 1.0+ 双驱动 │    │  • tmux + Rex 1.0+ 双驱动 │
            │  • Claude/Codex/dsh 适配器 │    │  • Claude/Codex/dsh 适配器 │
            │  • 脱敏命令历史与现场快照 │    │  • 脱敏命令历史与现场快照 │
            │  • Git + 文件路径沙箱     │    │  • Git + 文件路径沙箱     │
@@ -120,7 +120,8 @@
 
 - **Node.js** `>= 22.15.0`（推荐 Node 24 —— 直接使用内置 `node:sqlite` 与 `node:zlib` Zstandard，无需编译 SQLite/zstd C++ 扩展）
 - **pnpm** `>= 10`
-- **`tmux`** `>= 3.2` 与 **`git`**
+- **会话后端（至少安装其一）**：**`tmux`** `>= 3.2` 和/或 **Rex** `>= 1.0`（macOS 自动探测 `Rex.app` 内置 CLI，默认 `--backend auto` 同时纳管两者）
+- **`git`** `>= 2.30`（用于 Git Diff 评审与 Git Worktree 隔离）
 - **Agent CLI（可选）**：在目标工作机安装并登录要使用的 CLI —— Claude Code（`claude`）、OpenAI Codex CLI（`npm install -g @openai/codex` 后执行 `codex login`）或 DeepSeek Harness（`dsh`）
 
 ### 1. 克隆并构建
@@ -140,7 +141,8 @@ node packages/cli/dist/index.js init \
   --username admin \
   --password "请替换为高强度密码"
 
-# 启动 Hub（默认启用内置本地节点）
+# 启动 Hub（默认启用内置本地节点，auto 模式自动同时纳管 Rex 与 tmux）
+# 如需指定单一后端，可追加 --backend rex 或 --backend tmux
 node packages/cli/dist/index.js hub start \
   --host 127.0.0.1 \
   --port 7777
@@ -172,7 +174,7 @@ node packages/cli/dist/index.js node start \
 matrix/
 ├── packages/
 │   ├── shared/          # @agent-hub/shared — 领域模型、Zod 协议、9 字节二进制帧编解码、状态机
-│   ├── node/            # @agent-hub/node   — tmux 驱动、node-pty、Claude/Codex/dsh/通用适配器、Hook 服务、工作区沙箱、端口转发
+│   ├── node/            # @agent-hub/node   — 可插拔 tmux & Rex 1.0+ 驱动、node-pty / Rex VT 流、Claude/Codex/dsh/通用适配器、Hook 服务、工作区沙箱、端口转发
 │   ├── hub/             # @agent-hub/hub    — Fastify 控制面、SQLite WAL、scrypt/CSRF/WS-Ticket 安全、节点注册中心、预览代理
 │   ├── web/             # @agent-hub/web    — React 19 + Vite + Tailwind v4 响应式 PWA 控制台
 │   └── cli/             # @agent-hub/cli    — `agent-hub` 命令行工具（init / hub start / node pair / node start）

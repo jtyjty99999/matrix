@@ -2,7 +2,7 @@
 
 > **English** · [简体中文](./USAGE.zh-CN.md)
 
-This guide covers day-to-day operation of **Matrix (Agent Hub)**: installing, configuring, managing multi-machine `tmux` agent sessions, wiring up **Claude Code**, **OpenAI Codex CLI**, and **DeepSeek Harness (`dsh`)**, reviewing diffs, and previewing web apps.
+This guide covers day-to-day operation of **Matrix (Agent Hub)**: installing, configuring, managing multi-machine **`tmux`** and native **Rex** agent sessions, wiring up **Claude Code**, **OpenAI Codex CLI**, and **DeepSeek Harness (`dsh`)**, reviewing diffs, and previewing web apps.
 
 ---
 
@@ -12,7 +12,8 @@ This guide covers day-to-day operation of **Matrix (Agent Hub)**: installing, co
 |---|---|---|
 | **Node.js** | `>= 22.15.0` (Node 24 recommended) | Built-in `node:sqlite` and `node:zlib` Zstandard — zero native SQLite/zstd C++ builds |
 | **pnpm** | `>= 10` | Workspace package manager |
-| **tmux** | `>= 3.2` | Durable session container on every managed machine |
+| **tmux** | `>= 3.2` | Classic durable session container (at least one of `tmux` or `Rex` is required) |
+| **Rex** *(optional)* | `>= 1.0` | Native Superlogical Rex backend (`Rex.app` on macOS is auto-detected; coexists with `tmux` under `--backend auto`) |
 | **git** | `>= 2.30` | Required for Git Diff Review and Git Worktree isolation |
 | **Agent CLIs (optional)** | — | Install and sign in to the CLI you plan to run on each worker machine: Claude Code (`claude`), OpenAI Codex CLI (`npm install -g @openai/codex` + `codex login`), or DeepSeek Harness (`dsh`) |
 
@@ -75,6 +76,9 @@ Open `http://127.0.0.1:7777` in your desktop or mobile browser.
 | `--port` | `AGENT_HUB_PORT` | `7777` | HTTP/WebSocket listen port |
 | `--data-dir` | — | `~/.agent-hub` | Directory for `hub.sqlite` and `config.json` |
 | `--no-local-node` | — | `false` | Disable embedded local Node (hub-only server mode) |
+| `--backend` | `AGENT_HUB_BACKEND` | `auto` | Embedded local Node backend: `auto` (Rex + tmux if Rex is installed, else tmux), `tmux`, `rex`, or `all` |
+| `--rex-server` | `AGENT_HUB_REX_SERVER` | — | Optional Rex server host label or socket/address (`rex -S`) |
+| `--rex-bin` | `AGENT_HUB_REX_BIN` | auto-detected | Explicit path to the `rex` CLI binary (auto-discovers macOS `Rex.app`) |
 | `--secure-cookies` | `AGENT_HUB_SECURE_COOKIES=true` | `false` | Force `Secure` cookie flag (recommended in production behind TLS) |
 | — | `AGENT_HUB_ALLOWED_ORIGINS` | same-origin | Comma-separated explicit WebSocket `Origin` allowlist |
 | — | `AGENT_HUB_ADMIN_USER` / `AGENT_HUB_ADMIN_PASSWORD` | — | Optional non-interactive bootstrap credentials |
@@ -88,6 +92,9 @@ Open `http://127.0.0.1:7777` in your desktop or mobile browser.
 | `--token` | `AGENT_NODE_TOKEN` | Secret token issued during pairing |
 | `--name` | — | Human-readable label shown in the Roster (defaults to `os.hostname()`) |
 | `--tmux-socket` | — | Optional isolated `tmux -L <socket>` server name |
+| `--backend` | `AGENT_HUB_BACKEND` | Session backend mode: `auto` (default, enables Rex + tmux when Rex is present), `tmux`, `rex`, or `all` |
+| `--rex-server` | `AGENT_HUB_REX_SERVER` | Optional Rex server host label or address (`rex -S`) |
+| `--rex-bin` | `AGENT_HUB_REX_BIN` | Explicit path to the `rex` CLI binary (auto-discovers `PATH` and macOS `Rex.app`) |
 | `--codex-home` | `CODEX_HOME` | Custom Codex home directory (defaults to `~/.codex`) used to locate `sessions/` rollouts |
 
 ---
@@ -96,8 +103,8 @@ Open `http://127.0.0.1:7777` in your desktop or mobile browser.
 
 ### Launching a New Session
 1. Click **New** in the Employee Roster sidebar.
-2. Select the target **Machine (Node)** and **Agent Runtime** preset (`Claude Code`, `DeepSeek Harness (dsh)`, `OpenAI Codex CLI`, `Generic Shell / CLI`, or `Background Daemon`).
-3. Provide a `tmux` session name, optional display name, and working directory (`cwd`) on that machine: click **Browse…** next to the field to pick a folder on the target node (supports Home, parent directory, path jump, and lists non-hidden subdirectories only) instead of typing an absolute path manually. Before using the Codex preset, install and sign in to Codex CLI on that machine (`npm install -g @openai/codex`, then `codex login` or configure `~/.codex/config.toml`; verify `codex --version` works in that machine's `tmux` `PATH`).
+2. Select the target **Machine (Node)**, **Agent Runtime** preset (`Claude Code`, `DeepSeek Harness (dsh)`, `OpenAI Codex CLI`, `Generic Shell / CLI`, or `Background Daemon`), and **Terminal Backend** (`Rex` or `tmux` — enabled automatically according to the target node's advertised capabilities).
+3. Provide a session name, optional display name, and working directory (`cwd`) on that machine: click **Browse…** next to the field to pick a folder on the target node (supports Home, parent directory, path jump, and lists non-hidden subdirectories only) instead of typing an absolute path manually. Before using the Codex preset, install and sign in to Codex CLI on that machine (`npm install -g @openai/codex`, then `codex login` or configure `~/.codex/config.toml`; verify `codex --version` works in that machine's shell `PATH`).
 4. *(Optional)* Check **Isolate in a new Git Worktree branch** and supply a branch name (e.g. `agent/feat-oauth`) + base ref (`HEAD`). Matrix runs `git worktree add -b <branch>` automatically so parallel agents never clobber each other's working trees.
 
 ### Adopting Existing `tmux` Sessions
@@ -218,6 +225,29 @@ Processes launched directly inside iTerm2, macOS Terminal, or VS Code's integrat
 | Inspect Matrix metadata on a session | `tmux show-options -t <session-name> \| grep @agent_hub` |
 
 > **Important (OS user match)**: `tmux` sockets are scoped per Linux/macOS user (`/tmp/tmux-<uid>/...`). Always run `agent-hub hub start` / `agent-hub node start` under the **same OS user** that owns your `tmux` sessions and `~/.claude` / `~/.dsh` directories — avoid running the Node daemon as `root` if your agents run as a regular user.
+
+### Native Rex 1.0+ Backend (`--backend auto|rex|all`)
+
+Matrix also natively supports **Rex** (Superlogical's `libghostty`-based terminal and persistent session server) alongside or instead of `tmux` — preserving Rex's own architecture instead of forcing `tmux` assumptions onto it:
+
+- **Zero-config discovery**: Under the default `--backend auto`, Matrix checks `PATH` and macOS `/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex`. When a local Rex server is reachable, Matrix automatically manages **both Rex and `tmux` side by side**; pass `--backend rex` for a pure-Rex node (no `tmux` required) or `--backend tmux` to disable Rex.
+- **Tiled Block granularity**: Unlike `tmux` (which Matrix tracks per window), Rex users frequently tile multiple terminal blocks inside a single tab. Matrix discovers every `com.superlogical.terminal` block independently so each parallel Claude / Codex / `dsh` pane gets its own Roster card, Chat Console, and Git Diff view.
+- **Native Rex capabilities leveraged directly**:
+  - **`rex events --json`** push stream triggers near-instant Roster updates instead of polling-only latency.
+  - **`block call process` / `title`** & **OSC 7501 `program_status`** feed live agent state transitions directly into Matrix's status state machine.
+  - **OSC 7577 `program_resume_records`** feed fallback resume commands directly into Matrix's Terminal Ledger.
+  - **Truecolor `Rex VT` Web Terminal**: streams full ANSI/VT snapshots (`rex capture --format=vt --trim`) into `xterm.js` with interactive `rex send` / `rex send-key` and `block call resize` — **zero `node-pty` required**, plus a one-click **Focus in Rex** (`rex focus`) toolbar button to jump straight to that pane in `Rex.app`.
+  - **Secret-free metadata**: because `rex new --env` persists environment variables with the terminal, Matrix never passes `AGENT_HUB_HOOK_SECRET` via Rex `--env` and stores managed metadata atomically in `~/.agent-hub/rex-meta.json`.
+
+#### Daily Rex Quick Reference
+
+| Action | Command |
+|---|---|
+| Start Hub/Node in pure-Rex mode | `node packages/cli/dist/index.js hub start --backend rex` |
+| Pin a specific Rex server or binary | `--rex-server <host-or-addr> --rex-bin /path/to/rex` |
+| Check local Rex server status | `rex server status --autostart=false` |
+| List active Rex sessions | `rex ls --json` |
+| Focus a block in `Rex.app` | Click **Focus in Rex** in Web Terminal (or `rex focus -b <block-id>`) |
 
 ---
 

@@ -11,10 +11,10 @@
       'hero.title2': 'coding-agent fleet',
       'hero.title3': 'across every machine.',
       'hero.sub':
-        'Matrix is a unified, tmux-first multi-machine session manager for Claude Code, OpenAI Codex CLI, DeepSeek Harness (dsh), generic CLIs, and daemons — with Reboot-Safe Terminal Ledger & On-Demand Recovery, structured Chat, live xterm.js Terminal, Git Diff review, and authenticated Web Preview Proxy.',
+        'Matrix is a unified multi-machine session manager with pluggable tmux & native Rex backends for Claude Code, OpenAI Codex CLI, DeepSeek Harness (dsh), generic CLIs, and daemons — with Reboot-Safe Terminal Ledger & On-Demand Recovery, structured Chat, live xterm.js Terminal, Git Diff review, and authenticated Web Preview Proxy.',
       'hero.ctaStart': 'Get Started in 60s',
       'hero.ctaGithub': 'View on GitHub',
-      'hero.metric1': 'attach, not resume',
+      'hero.metric1': 'pluggable durable backends',
       'hero.metric5': 'on-demand window recovery',
       'hero.metric2': 'zero inbound ports on workers',
       'hero.metric3': 'Claude Code, Codex & dsh native logs',
@@ -40,15 +40,15 @@
       'f0.p3.title': 'Auto-Redacted Command History',
       'f0.p3.body':
         'Zero-config foreground command capture + optional zsh preexec hook, with automatic API key, token, and password redaction before SQLite persistence.',
-      'f1.title': 'tmux-First Durability',
+      'f1.title': 'Pluggable tmux & Native Rex Backends',
       'f1.body':
-        'Sessions live in native tmux containers. Close your browser, switch devices, or restart the Hub — agents keep running. Adopt existing tmux sessions in one click and attach locally anytime.',
+        'Run tmux, Rex 1.0+, or both side by side (--backend auto|tmux|rex|all) and choose your backend per node when launching. Keep native tmux window attach alongside Rex tiled block discovery, rex events push updates, OSC 7501/7577 status & resume metadata, and one-click Focus in Rex.',
       'f2.title': 'Native Claude Code, Codex & dsh Adapters',
       'f2.body':
         'Projects structured Markdown, collapsible thinking blocks, paired tool calls, token usage, and timeout/retry notices directly from Claude JSONL + HTTP hooks, OpenAI Codex CLI rollout JSONL (0.178+ compatible), and DeepSeek Harness concatenated .jsonl.zstd logs.',
-      'f3.title': 'Real Web Terminal + Mobile Strip',
+      'f3.title': 'Real Web Terminal + Rex VT & Mobile Strip',
       'f3.body':
-        'Interactive xterm.js PTY attached straight to tmux with debounced resize clamping and one-tap mobile quick keys (Ctrl+C, Esc, Tab, arrows, Enter, y, n).',
+        'Interactive xterm.js PTY attached to tmux or truecolor Rex VT streaming (zero node-pty required, with one-click Focus in Rex), debounced resize clamping, and mobile quick keys (Ctrl+C, Esc, Tab, arrows, Enter, y, n).',
       'f4.title': 'Git Diff → Send to Chat',
       'f4.body':
         'Review staged, unstaged, and untracked changes per workspace, add review feedback, and send structured file-scoped comments straight into the agent prompt.',
@@ -82,10 +82,10 @@
       'hero.title2': '统一指挥多机 24/7',
       'hero.title3': 'Coding Agent 团队',
       'hero.sub':
-        'Matrix 是以 tmux 为持久底座的多机 Coding Agent 会话中枢，原生适配 Claude Code、OpenAI Codex CLI、DeepSeek Harness (dsh) 与任意 CLI —— 集重启无忧窗口级持久化与按需恢复、员工看板、结构化 Chat、实时 xterm.js 终端、Git Diff 评审与远程 Web 预览代理于一体。',
+        'Matrix 是支持 tmux 与原生 Rex 双持久底座的多机 Coding Agent 会话中枢，原生适配 Claude Code、OpenAI Codex CLI、DeepSeek Harness (dsh) 与任意 CLI —— 集重启无忧窗口级持久化与按需恢复、员工看板、结构化 Chat、实时 xterm.js 终端、Git Diff 评审与远程 Web 预览代理于一体。',
       'hero.ctaStart': '60 秒快速启动',
       'hero.ctaGithub': '前往 GitHub',
-      'hero.metric1': 'attach 而非 resume，断网不掉线',
+      'hero.metric1': '可插拔双持久底座，原生并存',
       'hero.metric5': '重启后窗口级按需恢复',
       'hero.metric2': '远程工作机零入站端口',
       'hero.metric3': '原生解析 Claude Code、Codex 与 dsh 日志',
@@ -111,15 +111,15 @@
       'f0.p3.title': '命令历史采集与自动脱敏',
       'f0.p3.body':
         '零配置进程树前台命令捕获 + 可选 zsh preexec Hook，落盘前自动屏蔽 API Key、Token 与密码，绝不留明文凭据。',
-      'f1.title': 'tmux 优先持久底座',
+      'f1.title': 'tmux + 原生 Rex 可插拔双引擎底座',
       'f1.body':
-        '所有会话运行在宿主机原生 tmux 中，关网页、切设备或重启 Hub 均不中断进程；一键接管已有 tmux 会话，随时支持本地终端 tmux attach。',
+        '支持单用 tmux、单用 Rex 1.0+ 或同机双后端并存（--backend auto|tmux|rex|all），新建会话时可按节点自由选择后端。保留 tmux 窗口级 attach 与 Rex 原生平铺多面板（Block）发现、rex events 事件推送、OSC 7501/7577 状态与续聊元数据及一键在 Rex 中聚焦。',
       'f2.title': 'Claude Code、Codex & dsh 原生适配',
       'f2.body':
         '增量读取 Claude JSONL + 本地 HTTP Hooks、OpenAI Codex CLI rollout JSONL（兼容 0.178，含超时重试提示）以及 DeepSeek Harness 拼接 .jsonl.zstd 日志（含撕裂帧恢复），呈现结构化 Markdown、折叠思考、工具调用与 Token 统计。',
-      'f3.title': '真实 Web 终端 + 手机快捷条',
+      'f3.title': '真实 Web 终端 + Rex VT 与手机快捷条',
       'f3.body':
-        '基于 xterm.js 直连 tmux PTY，支持防抖尺寸夹紧，并在手机端提供 Ctrl+C、Esc、Tab、方向键、Enter、y/n 一键操作条。',
+        '基于 xterm.js 同时支持 tmux 原生 PTY 与真彩色 Rex VT 流（零 node-pty 依赖，支持一键在 Rex 中聚焦），内置防抖尺寸夹紧与手机端一键快捷按键条。',
       'f4.title': 'Git Diff 评审直达对话',
       'f4.body':
         '在评审页直接查看工作区变更，写下审查意见一键「Comment → Send to Chat」，以结构化上下文回传给 Agent 立即修改。',
